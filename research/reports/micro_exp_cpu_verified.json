@@ -1,0 +1,79 @@
+{
+  "metadata": {
+    "date_local": "2026-12-03 11:42 +09:00",
+    "host": "myge-wam-gate1-cpu (GCP e2-standard-4 Spot, PyTorch CPU)",
+    "pytest_gate": "250 passed, 0 failed in 7.23s",
+    "script": "scripts/run_mechanism_micro_experiments.py"
+  },
+  "M1_zero_init_gate_shock": {
+    "none": {
+      "step0_token_norm": 0.929064,
+      "step0_action_delta_l2_vs_b0": 0.408312,
+      "loss_3d_start": 2.0557,
+      "loss_3d_end": 1.2492,
+      "mean_abs_gate_end": null
+    },
+    "per_view_zero_init": {
+      "step0_token_norm": 0.0,
+      "step0_action_delta_l2_vs_b0": 0.415629,
+      "loss_3d_start": 1.9363,
+      "loss_3d_end": 1.4187,
+      "mean_abs_gate_end": 0.0471
+    }
+  },
+  "M2_rope_3d_vs_1d": {
+    "note": "_MockVideoBackbone.pre_attn_at_layer does not apply vstate.rope_freqs; real Wan rope_apply benchmark queued for WU-4.",
+    "rope_1d_no_slot_pe": {
+      "loss_step0": 2.7821,
+      "loss_step15": 2.4786,
+      "loss_step34": 2.423,
+      "loss_drop_pct": 12.91
+    },
+    "rope_spatial_3d_no_slot_pe": {
+      "loss_step0": 2.7821,
+      "loss_step15": 2.4786,
+      "loss_step34": 2.423,
+      "loss_drop_pct": 12.91
+    }
+  },
+  "M3_dino_o30_collapse_fix": {
+    "raw_o30_last_layer_reg": {
+      "target_rms": 26.53,
+      "loss_step0": 3.4706,
+      "loss_step39": 0.3302,
+      "final_metrics": {
+        "feat_std": 3.0154,
+        "pred_std": 1.0029,
+        "pred_std_min": 0.4082,
+        "collapse_ratio": 0.3326,
+        "ln_collapse_ratio": 8.9549,
+        "cos": 0.7125,
+        "var_term": 0.0041
+      }
+    },
+    "p0_layernorm_all_layer_vicreg": {
+      "target_rms": 1.0,
+      "loss_step0": 3.4634,
+      "loss_step39": 0.6849,
+      "final_metrics": {
+        "feat_std": 0.112,
+        "pred_std": 0.9095,
+        "pred_std_min": 0.864,
+        "collapse_ratio": 8.1207,
+        "ln_collapse_ratio": 8.1208,
+        "cos": 0.846,
+        "var_term": 0.0905
+      }
+    }
+  },
+  "M4_p07_kv_prefill_exactness_and_speed": {
+    "num_layers": 6,
+    "aux_tokens": 120,
+    "denoise_steps": 10,
+    "max_abs_diff": 0.0,
+    "exact_match_lt_1e5": true,
+    "full_10step_ms": 106.16,
+    "p07_kv_prefill_10step_ms": 70.5,
+    "measured_wall_clock_speedup": 1.51
+  }
+}

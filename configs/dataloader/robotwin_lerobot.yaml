@@ -1,0 +1,54 @@
+# RoboTwin 2.0 in LeRobot v3 layout (parquet + mp4).
+#
+# Use this when dataset_dir points at an exported corpus:
+#   data/chunk-*/episode_*.parquet + videos/chunk-*/{camera}/episode_*.mp4 + meta/episodes.jsonl
+# For the *upstream* RoboTwin HDF5 layout use `type: robotwin` instead.
+
+type: robotwin_lerobot
+dataset_dir: /data/ganzhiwen/depth_group_ws/data/robotwin2.0/robotwin2.0
+
+# ── Action space ─────────────────────────────────────────────────────────────
+# RoboTwin's export is 14-D joint space (7 per arm), so action_mode must be
+# "joint" — the eef variant only exists in the upstream HDF5 corpus.
+action_mode: joint
+unify_action: true
+# In-order into the head of the shared 80-D unified vector; the other 66 dims
+# are masked out of the loss. A dual-arm-aware alternative is ["0-6", "34-40"]
+# — but keep BOTH arms of an experiment on the same map.
+unify_action_map: ["0-13"]
+unify_state_map: null  # null = state reuses unify_action_map
+
+# ── Frame sampling ───────────────────────────────────────────────────────────
+# num_frames = state/action window length; action horizon = num_frames - 1.
+num_frames: 33
+video_stride: 4
+window_stride: 1
+split: train
+
+# ── Rendering (3-slot L-shape canvas) ────────────────────────────────────────
+# RoboTwin has all three views, so no slot is null (unlike LIBERO, whose third
+# slot renders black — that black region is what pollutes a depth teacher's
+# target, see the depth-group notes).
+height: 384
+width: 320
+multiview: true
+camera_layout:
+  - observation.images.cam_high
+  - observation.images.cam_left_wrist
+  - observation.images.cam_right_wrist
+target_camera: observation.images.cam_high
+
+# ── Normalization ────────────────────────────────────────────────────────────
+# Joint angles are roughly bounded, so the first run uses them raw. To enable
+# per-dimension affine normalization, drop a stats file at
+#   <dataset_dir>/meta/robotwin_<variant>_normalization_stats.npy
+# (same contract as the other readers) or set normalization_stats_path, then
+# switch this to "min-max" or "z-score".
+normalize_mode: null
+
+# ── Video augmentation ───────────────────────────────────────────────────────
+color_jitter:
+  enabled: false
+  brightness: 0.2
+  contrast: 0.2
+  saturation: 0.2

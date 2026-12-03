@@ -1,0 +1,67 @@
+{
+  "metadata": {
+    "date_local": "2026-12-03 13:16 +09:00",
+    "host": "myge-wam-gate1-cpu (GCP e2-standard-4 Spot, PyTorch CPU)",
+    "pytest_gate": "252 passed, 0 failed in 8.01s",
+    "script": "scripts/run_wu4_experiments.py"
+  },
+  "EXP_005_flamingo_mot_zero_shock": {
+    "none": {
+      "regime": "none",
+      "step0_action_delta_l2_vs_b0": 0.0459163,
+      "step0_action_delta_max_vs_b0": 0.02017,
+      "step0_gate_grad_norm": null,
+      "final_mean_abs_gate_step14": null,
+      "loss_3d_start_to_end": [1.8724, 1.4624],
+      "loss_action_start_to_end": [4.4509, 0.0815]
+    },
+    "input_token_gate_only": {
+      "regime": "input_token_gate_only",
+      "step0_action_delta_l2_vs_b0": 0.0434936,
+      "step0_action_delta_max_vs_b0": 0.0183017,
+      "step0_gate_grad_norm": 0.06916,
+      "final_mean_abs_gate_step14": 0.0222,
+      "loss_3d_start_to_end": [1.9051, 1.4955],
+      "loss_action_start_to_end": [4.4514, 0.0827]
+    },
+    "flamingo_mot_exact_residual_gate": {
+      "regime": "flamingo_mot_exact_residual_gate",
+      "step0_action_delta_l2_vs_b0": 0.0,
+      "step0_action_delta_max_vs_b0": 0.0,
+      "step0_gate_grad_norm": 0.092799,
+      "final_mean_abs_gate_step14": 0.0276,
+      "loss_3d_start_to_end": [1.8724, 1.488],
+      "loss_action_start_to_end": [4.459, 0.0937]
+    }
+  },
+  "EXP_006_real_wan_rope_3d_vs_1d": {
+    "wan_rope_1d_zero_slot_pe": {
+      "rope_mode": "1d",
+      "mse_step0": 1.1028,
+      "mse_step20": 1.088,
+      "mse_step44": 1.0836,
+      "cos_step0": -0.0063,
+      "cos_step20": 0.0013,
+      "cos_step44": 0.0111
+    },
+    "wan_rope_spatial_3d_zero_slot_pe": {
+      "rope_mode": "spatial_3d",
+      "mse_step0": 1.0976,
+      "mse_step20": 1.1252,
+      "mse_step44": 1.2318,
+      "cos_step0": -0.0061,
+      "cos_step20": -0.0236,
+      "cos_step44": 0.0225
+    }
+  },
+  "EXP_007_generate_kv_prefill_e2e": {
+    "denoise_steps": 10,
+    "aux_tokens": 120,
+    "action_aux_residual_gate": true,
+    "max_abs_diff": 0.0,
+    "exact_match_lt_1e5": true,
+    "generate_full_ms": 119.21,
+    "generate_kv_prefill_ms": 71.92,
+    "measured_speedup": 1.66
+  }
+}

@@ -1,0 +1,71 @@
+# MyGe-WAM (GeMo-WAM) flagship configuration: Unified Geometry + Motion on shared 480 slots.
+#
+# Combines:
+#   - P02 View-Decoupled 3-camera teachers (per_view_canvas=true, per_view_motion_weight=true)
+#   - P02 Wan-native 3D spatial-temporal query RoPE (rope_mode=spatial_3d)
+#   - P03 Dual specialized readout heads (DA3 3D geometry + CoTracker3 multi-horizon motion)
+#   - P03 EMA gradient/loss-scale balancing
+#   - P03 Video-prior training (lv1: lambda_video=1.0, timestep_mode=inherit) +
+#         zero-mismatch 1-frame fast inference (fast_inference_first_frame_only=true)
+#
+# Launch:
+#   bash scripts/run_gemo_group.sh lv1    # flagship (video prior + GeMo + fast 1-frame eval)
+#   bash scripts/run_gemo_group.sh lv0    # pure GeMo ablation (lambda_video=0.0)
+
+architecture:
+  gemo_group:
+    enable: true
+
+    # --- shared 480-slot canvas geometry ---
+    grid_hw: [24, 20]
+    num_query_tokens: 480
+    dim: null                     # auto-resolve from Wan2.2 trunk (3072)
+
+    # --- Geometry head (DA3) ---
+    teacher_dim: 2048
+    teacher_layers: [11, 15, 19, 23]
+    teacher_model: ${oc.env:DEPTH_GROUP_TEACHER_MODEL,/data/ganzhiwen/da3_weights}
+    teacher_code_root: ${oc.env:DA3_CODE_ROOT,/data/ganzhiwen/deps/da3}
+    teacher_process_res: 504
+    teacher_grid_size: 36
+
+    # --- Motion head (CoTracker3) ---
+    horizons: [2, 4, 6, 8]
+    flow_teacher: cotracker3_offline
+    flow_teacher_ckpt: ${oc.env:FLOW_GROUP_TEACHER_CKPT,null}
+    flow_teacher_code_root: ${oc.env:COTRACKER_CODE_ROOT,null}
+    static_threshold_px: 0.5
+    max_disp_frac: 0.3333
+    per_view_motion_weight: true
+
+    # --- shared readout taps ---
+    readout: linear
+    readout_layers: [14, 19, 24, 29]
+
+    # --- P02 spatial & view upgrades ---
+    per_view_canvas: true
+    rope_mode: spatial_3d
+    rope_temporal_index: 1.0
+    rope_theta: 10000.0
+    slot_pe: true
+    noise_std: 0.5
+    inference_noise_mode: fixed
+
+    # --- P03 video-prior training + fast 1-frame inference ---
+    timestep_mode: inherit
+    fast_inference_first_frame_only: true
+
+    # --- P07 / WU-4 causal KV-prefill & exact zero-shock warm-start switches ---
+    aux_sees_action: true             # set false for causal DAG + exact 1-pass Aux-KV Prefill (18x trunk / 22x attn)
+    action_aux_residual_gate: false   # set true for Flamingo-MoT exact 0.000000 step-0 B0 warm-start gating
+    use_pseudo_3d_flow: false         # E3.3 opt-in: 3K channels (dx, dy, dlog_z)
+    temporal_keyframe_indices: []     # P06 opt-in: e.g. [4, 8] multi-keyframe DA3 geometry + delta loss
+
+    # --- joint loss balancing ---
+    depth_weight: 1.0
+    flow_weight: 1.0
+    depth_loss_scale: 1.0
+    flow_loss_scale: 1.0
+    ema_balance: true
+    ema_decay: 0.99
+    loss_scale: 1.0

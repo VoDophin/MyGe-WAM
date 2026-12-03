@@ -1,0 +1,82 @@
+# Semantic-group stream (aux_stream plugin #3): frozen DINOv3 patch features.
+#
+# NOTE ON PLACEMENT: ``resolve_architecture_config`` builds the architecture
+# payload from ``cfg.model.architecture``, so the ``dino_group`` block must live
+# under ``architecture:``. Use it through the wrapper, which expands this file
+# into hydra overrides:
+#
+#   bash scripts/run_dino_group.sh
+#
+# The block is inert unless ``enable: true``. It is mutually exclusive with
+# ``depth_group`` and ``flow_group``: all three occupy the same 480 auxiliary
+# slots, attention mask, and readout taps.
+#
+# Three arms, one codebase. They differ in exactly three places:
+#
+#   arm       teacher      frame input      target               loss
+#   --------  -----------  ---------------  -------------------  ------------------
+#   depth     DA3          last frame       (B,480,2048) geom    cos + LN-MSE
+#   flow      CoTracker3   whole window     (B,480,4,2) motion   motion-weighted L1
+#   dino      DINOv3       last frame       (B,480,768) semant.  cos + LN-MSE + VICReg
+#
+# ``depth`` vs ``dino`` is the cleanest single-variable comparison available:
+# same frame source, same loss family, same readout structure - only the feature
+# space changes from geometric to semantic.
+
+architecture:
+  dino_group:
+    # --- master switch ---
+    enable: true
+
+    # --- canvas geometry ---
+    # 480 == 24 x 20 == the video latent's spatial grid. DINOv3 uses patch 16,
+    # so a 384x320 canvas yields exactly 24x20 patch tokens: the target grid and
+    # the query-slot grid coincide, with no interpolation anywhere.
+    grid_hw: [24, 20]
+    num_query_tokens: 480
+    dim: null                     # null = auto-resolve from the video backbone (3072)
+
+    # --- teacher ---
+    teacher: dinov3
+    # timm's re-published checkpoint. The official ``facebook/dinov3-*`` repos
+    # are gated (403 on an unauthenticated mirror request); timm's is not.
+    teacher_model: vit_base_patch16_dinov3.lvd1689m
+    # Directory prepended to sys.path so an out-of-environment timm install
+    # works. Override with $DINO_GROUP_TIMM_PATH. null = timm already importable.
+    timm_path: null
+    canvas_hw: [384, 320]         # must equal grid_hw * patch_size (24*16, 20*16)
+
+    # --- feature width ---
+    teacher_dim: 768              # ViT-B/16 feature width (ViT-L/16 would be 1024)
+
+    # --- taps ---
+    # ViT-B has 12 blocks; 4-layer parity with depth/flow arms ([14, 19, 24, 29])
+    # so layer_weights=(1.0, 1.2, 1.4, 1.6) apply identically across all arms.
+    teacher_layers: [3, 6, 9, 12]
+    readout: linear
+    readout_layers: [14, 19, 24, 29]
+
+    # --- query construction (shared with the depth arm) ---
+    noise_std: 0.5                # additive Gaussian noise on the query tokens
+    inference_noise_mode: fixed   # fixed (seed-0 reused across ODE steps) | off | step
+    slot_pe: true                 # true = learnable slot PE
+    rope_theta: 10000.0           # independent 1D RoPE over the 480 slots
+    timestep_mode: zero           # pin the trunk to t=0 (no video denoising target)
+
+    # --- target frame ---
+    # Last frame only, exactly like the depth arm. Reading t=0 would let the
+    # student copy its own input instead of predicting the future.
+    use_last_frame: true
+    # LayerNorm raw DINOv3 intermediate block outputs onto unit scale so
+    # VICReg's unit-std hinge and collapse_ratio stay scale-calibrated.
+    normalize_targets: true
+
+    # --- anti-collapse (VICReg-style, on the prediction) ---
+    # Applied across all readout layers (not only the final layer) so early/mid
+    # heads cannot silently collapse.
+    var_weight: 1.0
+    cov_weight: 0.04
+    regularize_all_layers: true
+
+    # --- scale ---
+    loss_scale: 1.0               # gradient-matching constant vs the other arms

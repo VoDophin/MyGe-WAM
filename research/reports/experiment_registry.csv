@@ -1,0 +1,5 @@
+run_id,stage,arm,git_sha,variant,steps,global_bs,lambda_video,lambda_aux,loss_scale,inference_noise_mode,clean_sr_pct,ood_sr_pct,ood_retention,latency_ms,mcnemar_p_vs_b0,ckpt_sha256,notes
+HIST-B0-baseline-both-s30k-seed42,HIST,B0,782e3133,both,30000,64,1.0,0.0,1.0,none,88.90,,,TBD,,TBD,"Historical baseline (verify 14k vs 30k ckpt discrepancy in PROJECT_OVERVIEW.md)"
+HIST-LV0-depth-both-s20k-seed42,HIST,LV0,257c027,both,20000,64,0.0,0.1,1.0,step,78.60,,,TBD,,TBD,"Historical depth arm (stitched canvas, 1D RoPE, step noise)"
+HIST-Flow-cotracker-s60k-seed42,HIST,flow,OpenWAM-dg,verify,60000,64,0.0,0.1,1.0,off,73.50,,,TBD,,0487daa048f9fa,"Historical flow arm (verify clean_50 vs both variant)"
+HIST-DINO-dinov3-both-s20k-seed42,HIST,dino,OpenWAM-dino,both,20000,64,0.0,0.1,1.0,step,48.70,,,TBD,,76227c964bde22f9,"Historical DINO arm (interrupted 20k/60k, 3-tap, unnormalized targets, cratio=0.05)"

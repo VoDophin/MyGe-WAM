@@ -1,0 +1,13 @@
+# Stratified Dev-10 RoboTwin 2.0 task list (matches research/robotwin_dev10_taxonomy.json)
+# Directly consumable by benchmarks/robotwin/multi_eval.sh:
+#   bash benchmarks/robotwin/multi_eval.sh -m demo_clean -n dev10 -d <ckpt_dir> research/dev10_tasks.txt
+adjust_bottle
+click_bell
+handover_block
+lift_pot
+stack_blocks_three
+place_container_plate
+beat_block_hammer
+move_can_pot
+open_laptop
+blocks_ranking_rgb

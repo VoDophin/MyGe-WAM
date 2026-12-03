@@ -1,0 +1,105 @@
+# MyGe-WAM Stage 1 & Stage 3 Controlled Experiment Matrix Manifest
+# Machine-readable companion to research/EXPERIMENT_PLAN.md & research/TASK_CONSTRAINTS.md.
+
+invariants:
+  backbone: Wan2.2-TI2V-5B + ActionDiT (dual_system_self_attn)
+  dataset: robotwin2.0
+  embodiment: aloha-agilex
+  variant: both
+  max_steps: 30000
+  global_batch_size: 64
+  seed: 42
+  learning_rate: 1.0e-4
+  lr_scheduler: cosine
+  mixed_precision: bf16
+  zero_stage: 2
+  eval_dev10_seeds: 50
+  eval_full50_seeds: 100
+  eval_domains: [demo_clean, demo_randomized]
+
+kill_criteria:
+  step_2k_dino_min_pred_std: 0.05
+  step_2k_dino_min_ln_collapse_ratio: 0.20
+  step_2k_flow_max_epe_over_zero: 0.95
+  step_5k_max_action_loss_excess_vs_a0: 0.20
+
+runs:
+  - id: E1.0
+    arm: A0
+    stage: Stage1
+    launcher: bash scripts/run_action_only.sh
+    lambda_video: 0.0
+    lambda_aux: 0.0
+    aux_type: none
+    role: True lower bound (action-only MoT without video prior)
+
+  - id: E1.1
+    arm: B0
+    stage: Stage1
+    launcher: bash scripts/train.sh model=dual_system dataloader=robotwin dataloader.variant=both training.max_steps=30000 training.lambda_video=1.0 training.lambda_action=1.0 project.seed=42
+    lambda_video: 1.0
+    lambda_aux: 0.0
+    aux_type: none
+    role: Official video-prior baseline (strict 30k parity)
+
+  - id: E1.2
+    arm: LV0
+    stage: Stage1
+    launcher: bash scripts/run_depth_group.sh lv0 training.max_steps=30000 dataloader.variant=both project.seed=42
+    lambda_video: 0.0
+    lambda_aux: 0.1
+    aux_type: depth_da3
+    inference_noise_mode: fixed
+    role: Pure 3D geometry world target
+
+  - id: E1.3
+    arm: Flow0
+    stage: Stage1
+    launcher: bash scripts/run_flow_group.sh training.max_steps=30000 project.seed=42
+    lambda_video: 0.0
+    lambda_aux: 0.1
+    aux_type: flow_cotracker3
+    requires_step0_calibration: true
+    inference_noise_mode: off
+    role: Pure multi-horizon 2D motion world target
+
+  - id: E1.4
+    arm: DINO0-fixed
+    stage: Stage1
+    launcher: bash scripts/run_dino_group.sh training.max_steps=30000 project.seed=42
+    lambda_video: 0.0
+    lambda_aux: 0.1
+    aux_type: dino_dinov3_v2fixed
+    requires_step0_calibration: true
+    inference_noise_mode: fixed
+    role: Repaired semantic target (4-tap + Target LN + all-layer VICReg)
+
+  - id: E1.5
+    arm: LV1-Depth
+    stage: Stage1
+    launcher: bash scripts/run_depth_group.sh lv1 training.max_steps=30000 dataloader.variant=both project.seed=42
+    lambda_video: 1.0
+    lambda_aux: 0.1
+    aux_type: depth_da3
+    timestep_mode: inherit
+    role: Video + 3D Geometry synergy test (unblocked by P0 lv1 fix)
+
+  - id: E3.1
+    arm: GeMo-lv0
+    stage: Stage3
+    launcher: bash scripts/run_gemo_group.sh lv0 training.max_steps=30000 project.seed=42
+    lambda_video: 0.0
+    lambda_aux: 0.1
+    aux_type: gemo_p02_p03
+    role: Shared-slot Geometry+Motion (P02 view-decoupled + 3D RoPE + EMA balance) without video
+
+  - id: E3.2
+    arm: MyGe-WAM-Flagship
+    stage: Stage3
+    launcher: bash scripts/run_gemo_group.sh lv1 training.max_steps=30000 project.seed=42
+    lambda_video: 1.0
+    lambda_aux: 0.1
+    aux_type: gemo_p02_p03_fastinfer
+    timestep_mode: inherit
+    fast_inference_first_frame_only: true
+    role: Flagship MyGe-WAM (video-prior training + GeMo + zero-mismatch 1-frame fast eval)

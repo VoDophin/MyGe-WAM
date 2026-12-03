@@ -1,0 +1,56 @@
+# Depth-group 3D query stream (v1.1 — R-Q1 / R-P1 / R-TS).
+#
+# NOTE ON PLACEMENT: ``resolve_architecture_config`` builds the architecture
+# payload from ``cfg.model.architecture`` (plus the backbone blocks), so the
+# ``depth_group`` block must live under ``architecture:``. This file therefore
+# merges into ``cfg.model`` as ``architecture.depth_group.*``.
+#
+# The block is inert unless ``enable: true``: with it off the architecture
+# registers no extra parameters, runs no extra compute, and stays
+# bit-for-bit identical to the official path (R1 / V1).
+#
+# Two arms, one codebase — only ``training.lambda_video`` differs (V6):
+#   depth-group arm : lambda_video=0.0, lambda_3d=0.1
+#   control arm     : lambda_video=1.0, lambda_3d=0.1
+#
+# Use it through the wrapper (which expands this file into hydra overrides):
+#   bash scripts/run_depth_group.sh lv0
+#   bash scripts/run_depth_group.sh lv1
+
+architecture:
+  depth_group:
+    # --- master switch (R1) ---
+    enable: true
+
+    # --- canvas geometry (R-Q1) ---
+    # 480 == 24 x 20 == the video latent's spatial grid, so 3D slot k maps to
+    # canvas cell (k // 20, k % 20) row-major — the same region the DA3 teacher
+    # pools its 36x36 patch grid down to. See tests/test_depth_group_slot_order.py.
+    grid_hw: [24, 20]
+    num_query_tokens: 480
+    dim: null                     # null = auto-resolve from the video backbone (3072 for Wan2.2-TI2V-5B)
+    teacher_dim: 2048             # DA3-LARGE patch-token width
+
+    # --- readout heads (R-Q2: v1 = Linear; perceiver is a phase-2 switch) ---
+    readout: linear               # linear | perceiver (perceiver raises until phase 2)
+    teacher_layers: [11, 15, 19, 23]   # DA3-LARGE backbone layers (0-based; never the DPT head)
+    readout_layers: null          # null = derive via round(t / 23 * 29) -> (14, 19, 24, 29)
+
+    # --- 3D query construction (WSA parity) ---
+    noise_std: 0.5                # additive Gaussian noise on the query (WSA slot_noise/constant)
+    inference_noise_mode: fixed   # fixed (seed-0 reused across ODE steps) | off | step (legacy redraw)
+    slot_pe: true                 # true = learnable slot PE; false = fixed 2D canvas sinusoidal
+
+    # --- RoPE (R-P1) ---
+    rope_theta: 10000.0           # independent 1D RoPE over the 480 slots, after the video grid
+
+    # --- timestep (R-TS) ---
+    # zero    = pin the whole trunk to t=0 (depth-group arm: no video target)
+    # inherit = 3D block takes the sampled video timestep (control arm)
+    timestep_mode: zero
+
+    # --- frozen DA3 teacher (R0: local paths on the data disk, env-overridable) ---
+    teacher_model: ${oc.env:DEPTH_GROUP_TEACHER_MODEL,/data/ganzhiwen/da3_weights}
+    teacher_code_root: ${oc.env:DA3_CODE_ROOT,/data/ganzhiwen/deps/da3}
+    teacher_process_res: 504      # square resolution fed to the backbone (36 * 14 = 504)
+    teacher_grid_size: 36         # teacher patch grid side (1296 tokens per view)

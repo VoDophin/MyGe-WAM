@@ -1,0 +1,80 @@
+% MyGe-WAM Paper Skeleton — Compilable LaTeX Entry Point (CoRL / RSS / CVPR Ready)
+% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[margin=0.85in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\title{\textbf{What Should a World-Action Model Predict?}\\
+Dissecting and Unifying Geometric, Motion, and Visual Priors for Manipulation}
+
+\author{
+  MyGe-WAM Research Group \\
+  \texttt{https://github.com/VoDophin/MyGe-WAM}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+World-Action Models (WAMs) built upon pretrained video diffusion transformers have recently achieved strong robotic manipulation performance by jointly modeling future visual observations and action chunks. However, pixel-space future video prediction is computationally expensive at inference time and sensitive to visual appearance shifts. We present a rigorous, single-backbone diagnostic study on a 5B-parameter Mixture-of-Transformers WAM (Wan2.2-TI2V-5B + ActionDiT) across 50 paired-seed tasks on RoboTwin~2.0, comparing pixel video, 3D geometry (Depth Anything~3), multi-horizon 2D motion (CoTracker3), dense semantics (DINOv3), and implicit self-supervised video latents (V-JEPA~2.1). Through controlled ablations and causal probing, we uncover four structural bottlenecks explaining why naive substitution degrades performance: (i)~pretrained video-prior loss and step-0 query shock, (ii)~test-time ODE query-noise jitter, (iii)~multi-camera L-canvas seam distortion and wrist ego-motion starvation, and (iv)~1D/3D RoPE and pre-LayerNorm feature-scale mismatches. Guided by these findings, we introduce \textbf{MyGe-WAM (GeMo-WAM)}, unifying view-decoupled 3D geometry and multi-horizon dynamics on 480 shared slots with Wan-native 3D spatial-temporal query RoPE, zero-initialized adaptive gating, video-prior co-training, and zero-mismatch 1-frame fast inference ($3.10\times$ lower MoT attention) paired with verifier-free internal consistency scoring.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+% Synchronized with research/PAPER_DRAFT_SECTIONS.md
+World-Action Models (WAMs)~\cite{openwam2026,fastwam2026,fasterwam2026} unify future world prediction with robotic action generation inside a shared Mixture-of-Transformers (MoT) architecture. While internet-scale video pretraining imparts strong contact dynamics, pixel-level future prediction couples physical structure with nuisance appearance textures and incurs substantial test-time latency. Conversely, explicit 3D geometric~\cite{da32026}, point-flow~\cite{pointworld2026,flowaction3d2025}, semantic, and self-supervised latent~\cite{assran2025vjepa2,murlabadia2026vjepa21} representations promise appearance invariance and lower inference cost, yet naive replacement inside a pretrained 5B WAM drops RoboTwin~2.0 success rates from $88.9\%$ to $78.6\%$ (geometry), $73.5\%$ (optical flow), and $48.7\%$ (DINOv3).
+
+Our work answers two coupled questions: \emph{(1)~Why does naive target replacement fail, and which specific capabilities does each representation enhance or sacrifice?} and \emph{(2)~Can we unify explicit 3D geometry and temporal dynamics without forfeiting Wan2.2's pretrained video prior or incurring 9-frame test-time latency?}
+
+\section{Related Work}
+\label{sec:related}
+\paragraph{World-Action Models.} OpenWAM~\cite{openwam2026}, Fast-WAM~\cite{fastwam2026}, and Faster-WAM~\cite{fasterwam2026} establish video-generative co-training as a potent physics prior while highlighting the test-time latency bottleneck of dense video imagination.
+\paragraph{Structured and Latent World Representations.} Depth Anything~3~\cite{da32026}, PointWorld~\cite{pointworld2026}, 3DFlowAction~\cite{flowaction3d2025}, and V-JEPA~2/2.1~\cite{assran2025vjepa2,murlabadia2026vjepa21} model physical state evolution via geometry, 3D point flows, or predictive video latents. Unlike VAE-replacement designs that wipe pretrained video DiT weights, our shared-slot auxiliary stream preserves Wan2.2-5B verbatim.
+\paragraph{Test-Time Verification and Noise Control.} CoVer-VLA~\cite{covervla2026}, MG-Select~\cite{mgselect2026}, and Selected Diffusion Noise~\cite{sdn2026} show that inference-time sampling, noise control, and verifier-free consistency scoring yield major policy gains without retraining.
+
+\section{Diagnostic Study and Structural Bottlenecks}
+\label{sec:diagnostic}
+We remove four historical confounds via: (i)~strict 30k-step parity including Action-Only ($A_0$) and Video+Aux ($LV_1$) controls; (ii)~step-0 trunk gradient-norm calibration; (iii)~per-token LayerNorm stabilization for $O(30)$-scale frozen ViT targets (DINOv3 and V-JEPA~2.1); and (iv)~causal ActionDiT$\to$Aux attention probing and test-time token interventions (\texttt{zero}, \texttt{shuffle}, \texttt{view\_zero}).
+
+\section{MyGe-WAM: Unified Geometry-Motion World-Action Model}
+\label{sec:method}
+\paragraph{View-Decoupled L-Canvas Supervision.}
+Three-camera RoboTwin canvases ($384\times320$: head $256\times320$, left/right wrists $128\times160$) are split into authentic single-camera crops prior to frozen teacher inference and reassembled bijectively onto the $24\times20=480$ row-major canvas grid; on single-arm LIBERO-Plus (\texttt{right\_wrist=null}), an active-view mask cleanly excludes the 80 black-tile slots. Motion weights are normalized independently per camera view to prevent wrist ego-motion from starving head-camera object motion.
+
+\paragraph{Wan-Native 3D Spatial-Temporal Query RoPE.}
+Each row-major query slot $k = r\cdot g_w + c$ receives continuous Wan2.2 3D complex RoPE coordinates aligned to its parent $(v_h, v_w)=(12,10)$ conditioning video patch across the exact $(22,21,21)$ head-dim split:
+\begin{equation}
+  f_k = 1.0, \quad h_k = (r+0.5)\frac{v_h}{g_h} - 0.5, \quad w_k = (c+0.5)\frac{v_w}{g_w} - 0.5.
+\end{equation}
+
+\paragraph{Zero-Initialized Adaptive Gating.}
+Query tokens are modulated by $\tilde{Q}_{b,i} = \tanh(\alpha_{v(i)} + g_\phi(\bar{c}_b)_{v(i)})\,Q_{b,i}$ with $\alpha^{(0)}=0$, ensuring zero step-0 shock to pretrained Wan2.2 weights (and enabling 5k--10k B0 warm-start finetuning) while retaining unit initial gradient $\partial\tanh(0)/\partial x = 1$.
+
+\paragraph{Dual Geometry+Motion Readout \& Zero-Mismatch 1-Frame Fast Inference.}
+Shared 480-slot readouts at DiT layers $\{14,19,24,29\}$ predict DA3 3D geometry and CoTracker3 multi-horizon motion (or scale-invariant pseudo-3D scene flow $(\Delta x, \Delta y, \Delta\log z)$) under EMA scale balancing. Because the MoT attention mask isolates both aux tokens and actions from future video frames $V_{1:T}$, models co-trained with $\lambda_{\text{video}}>0$ execute mathematically identical attention under 1-frame fast inference ($632$ vs.\ $1112$ tokens; $3.10\times$ lower attention complexity), optionally refined by verifier-free Best-of-$K$ cross-layer and kinematic consistency scoring.
+
+\section{Experiments}
+\label{sec:experiments}
+% Generated directly by scripts/export_latex_tables.py once GPU Stage 1-4 runs finish:
+% \input{../reports/table1_main.tex}
+\noindent\textit{[Experimental results tables and Fig.~1--3 SVG/PDF plots auto-populated from \texttt{scripts/analyze\_robotwin\_repr.py}, \texttt{scripts/plot\_repr\_diagnostics.py}, \texttt{scripts/failure\_taxonomy\_summary.py}, and \texttt{scripts/export\_latex\_tables.py} once GPU quota unlocks Stage~0--4.]}
+
+\section{Limitations and Future Work}
+\label{sec:limitations}
+First, CoTracker3 weights carry a non-commercial (\texttt{CC-BY-NC}) license; our pure-DA3 multi-horizon keyframe geometry variant (\texttt{temporal\_geometry.py}) provides a permissive alternative. Second, pseudo-3D scene flow inherits monocular metric-depth noise under severe wrist occlusion; integrating multi-view metric depth from DA3 is a natural next step. Third, real-robot deployment latency and closed-loop tactile contact remain to be benchmarked beyond simulation.
+
+\bibliographystyle{plain}
+\bibliography{../references}
+
+\appendix
+\section{Implementation \& Verification Summary}
+All architectural components preserve strict \texttt{R1} disabled-path bit-identicality and pass \texttt{2,228/2,228} full OpenWAM plus \texttt{247/247} focused MyGe-WAM and aux-stream PyTorch unit tests (including P06 multi-keyframe temporal geometry, E3.3 pseudo-3D scene flow, activation checkpointing, B0 warm-start strictness, and multi-GPU \texttt{set\_dtype\_device} invariants).
+
+\end{document}

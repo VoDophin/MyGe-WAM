@@ -1,0 +1,58 @@
+# Flow-group motion stream (aux_stream plugin #2).
+#
+# Skeleton is identical to configs/model/depth_group.yaml: same 480 query slots
+# on the same 24x20 canvas, same trunk injection, same mask, same four readout
+# taps. ONLY the target differs — future 2D motion instead of future geometry.
+#
+# The block is inert unless ``enable: true``: with it off the architecture
+# registers no extra parameters, runs no extra compute, and stays bit-for-bit
+# identical to the official path.
+#
+# Teacher licence: CoTracker3 code and weights are CC-BY-NC (non-commercial).
+# Swap ``teacher`` to a BSD-licensed flow estimator before any commercial use.
+
+architecture:
+  flow_group:
+    enable: true
+
+    # --- canvas geometry: must equal the depth arm's -----------------------
+    grid_hw: [24, 20]
+    num_query_tokens: 480
+    dim: null                     # null = auto-resolve from the video backbone (3072 for Wan2.2-TI2V-5B)
+
+    # --- target: pixel-frame horizons inside the 9-frame window ------------
+    # num_frames=33, video_stride=4 -> frames 0..8. Target is
+    #   (track[k] - track[0]) / pixel_stride
+    # so 4 horizons x (dx, dy) => 8 channels, i.e. teacher_dim = 2 * len(horizons).
+    horizons: [2, 4, 6, 8]
+
+    # --- readout heads: same taps and weights as the depth arm -------------
+    readout: linear               # linear | perceiver (perceiver raises until phase 2)
+    readout_layers: [14, 19, 24, 29]
+
+    # --- 3D query construction (same as the depth arm) ---------------------
+    noise_std: 0.5                # training-time noise on the query tokens
+    inference_noise_std: 0.0      # deploy-time noise: off (deterministic block)
+    inference_noise_mode: "off"   # "off" (quoted for YAML 1.1!) | fixed | step
+    slot_pe: true
+
+    # --- RoPE ---------------------------------------------------------------
+    rope_theta: 10000.0
+
+    # --- timestep: pin the whole trunk to 0 (same as the depth arm) --------
+    timestep_mode: zero
+
+    # --- frozen CoTracker3 teacher ----------------------------------------
+    teacher: cotracker3_offline
+    teacher_ckpt: ${oc.env:FLOW_GROUP_TEACHER_CKPT,null}
+    teacher_code_root: ${oc.env:COTRACKER_CODE_ROOT,null}
+
+    # --- target hygiene ----------------------------------------------------
+    static_threshold_px: 0.5      # below this every horizon, keep the cell but do not upweight
+    max_disp_frac: 0.3333         # |disp| beyond this fraction of min(H,W) is treated as a lost track
+
+    # --- gradient matching -------------------------------------------------
+    # Multiply the flow loss so that, at step 0, ||d(loss)/d(theta_trunk)||
+    # matches the depth arm's. Calibrate once (see FLOW_GROUP_DESIGN.md §4.3)
+    # and freeze it; it is part of the target definition, not a tuning knob.
+    loss_scale: 1.0

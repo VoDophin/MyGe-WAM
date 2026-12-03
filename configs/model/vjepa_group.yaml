@@ -1,0 +1,27 @@
+# V-JEPA 2.1 Implicit Spatiotemporal Latent Distillation Arm (Proposal P05 / W6-1).
+#
+# Distils frozen V-JEPA 2.1 future video latents into the 480-slot aux_stream
+# WITHOUT wiping Wan2.2-5B's pretrained weights (unlike swapping the native VAE).
+# Exact 1:1 grid match on 384x320 canvas (spatial_compression=16 -> 24x20=480).
+
+architecture:
+  vjepa_group:
+    enable: true
+    grid_hw: [24, 20]
+    num_query_tokens: 480
+    canvas_hw: [384, 320]
+    dim: null                     # auto-resolve from Wan2.2 trunk (3072)
+    teacher_dim: 1024             # ViT-L/16 = 1024 (ViT-G = 1408)
+    readout_layers: [14, 19, 24, 29]
+    temporal_target_mode: last_latent   # last_latent | mean_future
+    normalize_targets: true             # LayerNorm O(30) -> O(1)
+    var_weight: 1.0
+    cov_weight: 0.04
+    regularize_all_layers: true
+    noise_std: 0.5
+    inference_noise_mode: fixed
+    rope_mode: spatial_3d
+    timestep_mode: zero
+    loss_scale: 1.0
+    model_path: ${oc.env:VJEPA21_MODEL_PATH,null}
+    vjepa21_forward: video

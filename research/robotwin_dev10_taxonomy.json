@@ -1,0 +1,27 @@
+{
+  "_meta": {
+    "description": "Stratified Dev-10 task selection and RoboTwin 2.0 capability taxonomy overrides for scripts/analyze_robotwin_repr.py",
+    "dev10_tasks": [
+      "adjust_bottle",
+      "click_bell",
+      "handover_block",
+      "lift_pot",
+      "stack_blocks_three",
+      "place_container_plate",
+      "beat_block_hammer",
+      "move_can_pot",
+      "open_laptop",
+      "blocks_ranking_rgb"
+    ]
+  },
+  "adjust_bottle": ["precision_grasp", "articulation_rot"],
+  "click_bell": ["precision_grasp", "dynamic_motion"],
+  "handover_block": ["bimanual_coord", "precision_grasp"],
+  "lift_pot": ["bimanual_coord", "depth_occlusion"],
+  "stack_blocks_three": ["depth_occlusion", "long_horizon", "precision_grasp"],
+  "place_container_plate": ["depth_occlusion", "precision_grasp"],
+  "beat_block_hammer": ["dynamic_motion", "precision_grasp"],
+  "move_can_pot": ["dynamic_motion", "bimanual_coord"],
+  "open_laptop": ["articulation_rot", "depth_occlusion"],
+  "blocks_ranking_rgb": ["long_horizon", "precision_grasp"]
+}
