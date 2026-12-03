@@ -1,0 +1,49 @@
+{
+  "metadata": {
+    "date_local": "2026-12-03 15:35 +09:00",
+    "host": "myge-wam-gate1-cpu (GCP e2-standard-4 Spot, PyTorch CPU)",
+    "script": "scripts/run_colab_cuda_benchmarks.py --exps exp3,exp4"
+  },
+  "EXP_010_real_pretrained_dinov2_collapse": {
+    "teacher_model": "vit_small_patch14_dinov2.lvd142m",
+    "device": "cpu",
+    "raw_rms_per_layer": [0.03, 0.063, 0.175, 0.999],
+    "raw_last_layer_reg": {
+      "feat_std": 0.4606,
+      "pred_std": 0.9996,
+      "pred_std_min": 0.4025,
+      "collapse_ratio": 2.1703,
+      "ln_collapse_ratio": 2.1852,
+      "cos": 0.3078,
+      "var_term": 0.0067
+    },
+    "p0_layernorm_all_layer_vicreg": {
+      "feat_std": 0.4574,
+      "pred_std": 0.9043,
+      "pred_std_min": 0.9043,
+      "collapse_ratio": 1.977,
+      "ln_collapse_ratio": 1.977,
+      "cos": 0.387,
+      "var_term": 0.0997
+    }
+  },
+  "EXP_011_wan_rope_locality_3d_vs_1d": {
+    "device": "cpu",
+    "wan_rope_1d": {
+      "mse_step0": 1.0611,
+      "mse_step29": 1.0053,
+      "mse_step59": 1.0302,
+      "cos_step0": -0.0068,
+      "cos_step29": 0.0351,
+      "cos_step59": 0.1482
+    },
+    "wan_rope_spatial_3d": {
+      "mse_step0": 1.0622,
+      "mse_step29": 1.0036,
+      "mse_step59": 0.6731,
+      "cos_step0": -0.006,
+      "cos_step29": 0.0402,
+      "cos_step59": 0.6494
+    }
+  }
+}

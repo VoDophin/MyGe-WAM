@@ -450,6 +450,7 @@ class DA3TeacherPort(nn.Module):
         grid_size: int = DEFAULT_TEACHER_GRID_SIZE,
         query_grid_size: GridSize = DEFAULT_QUERY_GRID_HW,
         per_view_canvas: bool = False,
+        active_views: Sequence[str] = ("head", "left", "right"),
     ) -> None:
         super().__init__()
         self.teacher = DA3BackboneTeacher(
@@ -465,6 +466,7 @@ class DA3TeacherPort(nn.Module):
         self.feature_dim = int(self.teacher.feature_dim)
         self.teacher_layers = tuple(self.teacher.teacher_layers)
         self.per_view_canvas = bool(per_view_canvas)
+        self.active_views = tuple(str(v) for v in active_views)
 
     @property
     def query_grid_hw(self) -> Tuple[int, int]:
@@ -500,10 +502,15 @@ class DA3TeacherPort(nn.Module):
             layout = LCanvasLayout(
                 canvas_hw=(int(images.shape[-2]), int(images.shape[-1])),
                 grid_hw=(self.grid_h, self.grid_w),
+                active_views=self.active_views,
             )
             crops = split_lcanvas_pixels(images, layout)  # each (B, 1, 3, h_v, w_v)
             per_layer_views: list[dict[str, Tensor]] | None = None
+            inactive_views: list[tuple[str, int]] = []
             for view_name, sl in layout.views.items():
+                if view_name not in self.active_views:
+                    inactive_views.append((view_name, sl.num_slots))
+                    continue
                 v_feats = self.teacher(crops[view_name])
                 v_pooled = spatial_pool_to_queries(
                     v_feats,
@@ -516,6 +523,12 @@ class DA3TeacherPort(nn.Module):
                 for layer_idx, tensor in enumerate(v_pooled):
                     per_layer_views[layer_idx][view_name] = tensor
             assert per_layer_views is not None
+            for layer_dict in per_layer_views:
+                ref = next(iter(layer_dict.values()))
+                for v_name, n_slots in inactive_views:
+                    layer_dict[v_name] = torch.zeros(
+                        (ref.shape[0], n_slots, ref.shape[2]), device=ref.device, dtype=ref.dtype
+                    )
             return [reassemble_lcanvas_tokens(layer_dict, layout, slot_dim=1) for layer_dict in per_layer_views]
 
         features = self.teacher(images)

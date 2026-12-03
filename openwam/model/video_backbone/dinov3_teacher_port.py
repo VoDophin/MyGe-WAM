@@ -98,6 +98,7 @@ class Dinov3TeacherPort(nn.Module):
         pretrained: bool = True,
         normalize_targets: bool = False,
         per_view_canvas: bool = False,
+        active_views: Sequence[str] = ("head", "left", "right"),
     ) -> None:
         super().__init__()
         timm = _ensure_timm(timm_path)
@@ -108,6 +109,7 @@ class Dinov3TeacherPort(nn.Module):
         self.dtype = dtype
         self.normalize_targets = bool(normalize_targets)
         self.per_view_canvas = bool(per_view_canvas)
+        self.active_views = tuple(str(v) for v in active_views)
 
         model = timm.create_model(self.model_name, pretrained=bool(pretrained), num_classes=0)
         model.eval()
@@ -244,13 +246,24 @@ class Dinov3TeacherPort(nn.Module):
             split_lcanvas_pixels,
         )
 
-        layout = LCanvasLayout(canvas_hw=self.canvas_hw, grid_hw=self.grid_hw)
+        layout = LCanvasLayout(canvas_hw=self.canvas_hw, grid_hw=self.grid_hw, active_views=self.active_views)
         crops = split_lcanvas_pixels(x, layout)
         per_tap_views: list[dict[str, torch.Tensor]] = [{} for _ in self.taps]
+        inactive_views: list[tuple[str, int]] = []
         for view_name, sl in layout.views.items():
+            if view_name not in self.active_views:
+                inactive_views.append((view_name, sl.num_slots))
+                continue
             v_targets = self._forward_single_view(crops[view_name], sl.num_slots)
             for tap_idx, t_feat in enumerate(v_targets):
                 per_tap_views[tap_idx][view_name] = t_feat
+        if inactive_views:
+            for layer_dict in per_tap_views:
+                ref = next(iter(layer_dict.values()))
+                for v_name, n_slots in inactive_views:
+                    layer_dict[v_name] = torch.zeros(
+                        (ref.shape[0], n_slots, ref.shape[2]), device=ref.device, dtype=ref.dtype
+                    )
         return [reassemble_lcanvas_tokens(d, layout, slot_dim=1) for d in per_tap_views]
 
 

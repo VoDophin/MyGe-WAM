@@ -183,6 +183,7 @@ def dino_group_spec_from_config(
         aux_sees_action=bool(block.get("aux_sees_action", True)),
         action_aux_residual_gate=bool(block.get("action_aux_residual_gate", False)),
         num_trunk_layers=int(num_trunk_layers or block.get("num_trunk_layers", 30)),
+        aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
         use_last_frame=bool(block.get("use_last_frame", True)),
         teacher=str(block.get("teacher", "dinov3")),
         teacher_model=str(block.get("teacher_model", DEFAULT_DINOV3_MODEL)),

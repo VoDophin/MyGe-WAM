@@ -16,6 +16,10 @@
 | **EXP-005** | 2026-12-03 13:16 | 机理实验 M5 | GCP `e2-standard-4` (CPU) | Flamingo-MoT 精确零休克残差门控 (`action_aux_residual_gate`) | **`step0_action_delta_l2 = 0.0`（彻底根除 EXP-001 的 `0.0435` 稀释！）**，首步梯度 **`0.0928`** 无消失，15 步平滑开启至 `0.0276` | [wu4_exp_cpu_verified.json](reports/wu4_exp_cpu_verified.json) |
 | **EXP-006** | 2026-12-03 13:16 | 机理实验 M2-Real | GCP `e2-standard-4` (CPU) | 真实 Wan2.2 `precompute_freqs_cis_3d` + `rope_apply` 3D vs 1D RoPE | 从零随机初始化的 256d `W_q, W_k` 在 45 步内均尚未收敛（`cos: 0.0225` vs `0.0111`），证实 3D RoPE 的核心价值依赖于**预训练 Wan2.2 的空间对齐 Q/K 先验** | [wu4_exp_cpu_verified.json](reports/wu4_exp_cpu_verified.json) |
 | **EXP-007** | 2026-12-03 13:16 | 推理快路径集成 | GCP `e2-standard-4` (CPU) | `BaseWAMArchitecture.generate()` 自动 P07 Aux-KV Prefill + Flamingo 门控 | **`max_abs_diff = 0.0`（绝对零误差！）**，完整 10 步 `generate()` CPU 实测 `119.21ms` → **`71.92ms` (1.66×)** | [wu4_exp_cpu_verified.json](reports/wu4_exp_cpu_verified.json) |
+| **EXP-008** | 2026-12-03 15:32 | P08 + Deploy 引擎 | GCP `e2-standard-4` (CPU) | `aux_injection_start_layer ∈ {0,2,4,6}` + `JointInferenceEngine` P07 KV-Prefill | 第 0 步扰动 `2.178 → 1.271 (-42%) → 0.249 (-89%) → 0.0`；全档 `JointInferenceEngine` **`max_abs_diff = 0.0`**，提速 **`1.49×–1.58×`** | [wu5_exp_cpu_verified.json](reports/wu5_exp_cpu_verified.json) |
+| **EXP-009** | 2026-12-03 15:32 | Stage-4 LIBERO 优化 | GCP `e2-standard-4` (CPU) | `active_views=("head","left")` 跳过右腕黑块冻结教师前向 | 冻结教师调用 `3 → 2`（**省 33.33% 教师算力**），右腕 80 槽位 DA3 特征严格 `0.0`、光流 `visible = 0`（零黑块污染） | [wu5_exp_cpu_verified.json](reports/wu5_exp_cpu_verified.json) |
+| **EXP-010** | 2026-12-03 15:35 | 真实预训练 ViT 验证 | GCP `e2-standard-4` (CPU) | 真实预训练 `timm` DINOv2 (`vit_small_patch14_dinov2.lvd142m`) 跨层尺度与 P0 修复 | 实测真实层间 RMS 跨度 **33×** (`0.03→0.999`)；P0 修复使 `pred_std_min` `0.4025` → **`0.9043` (+2.25×)**，`cos` `0.3078` → **`0.3870` (+7.92 pp)** | [exp10_11_dinov2_wan_rope_verified.json](reports/exp10_11_dinov2_wan_rope_verified.json) |
+| **EXP-011** | 2026-12-03 15:35 | P02 3D RoPE 核心实证 | GCP `e2-standard-4` (CPU) | 真实 Wan2.2 `precompute_freqs_cis_3d` + `rope_apply` `(22,21,21)`，局部性 Q/K 先验、零 `slot_pe`、每步随机新场景 | `wan_rope_1d`: `cos 0.1482`, `mse 1.0302` vs **`wan_rope_spatial_3d`: `cos 0.6494` (+50.12 pp / 4.38×!), `mse 0.6731` (-36.6%!)** | [exp10_11_dinov2_wan_rope_verified.json](reports/exp10_11_dinov2_wan_rope_verified.json) |
 
 ---
 
@@ -86,6 +90,37 @@
 - **实测结果**：
   - 完整 `generate()` 输出动作轨迹最大误差：**`max_abs_diff = 0.0`**（绝对零误差！）；
   - 耗时：`119.21 ms` → **`71.92 ms`**（**`1.66×` 真实 CPU 墙钟加速**，`85 it/s → 150.7 it/s`）。
+
+---
+
+### EXP-008 ~ EXP-009：P08 层选择性注入、`JointInferenceEngine` P07 部署链路与 LIBERO 黑块跳过（2026-12-03 15:32）
+- **命令**：`PYTHONPATH=. ~/venv/bin/python scripts/run_wu5_experiments.py --out /tmp/wu5_exp_cpu_verified.json`
+- **回归门禁**：同步运行 34 个核心与上游测试文件，**`254 passed, 0 failed in 14.50s`**。
+- **EXP-008 实测结果（6 层 `DualSystemSelfAttnArchitecture`，通过正式 `JointInferenceEngine` 10 步去噪）**：
+  | `aux_injection_start_layer` | 注入层范围 | `step0_delta_l2_vs_b0` | `JointInferenceEngine` KV vs Full 误差 | Full 10步 (ms) | P07 KV 10步 (ms) | 实测提速 |
+  |---:|---|---:|---:|---:|---:|---:|
+  | `0`（全层） | `0..5` | `2.178089` | **`0.0`** | `107.01` | `67.77` | **`1.58×`** |
+  | `2` | `2..5` | `1.270838` (-41.7%) | **`0.0`** | `111.30` | `74.61` | **`1.49×`** |
+  | `4` | `4..5` | `0.249286` (-88.6%) | **`0.0`** | `109.42` | `73.19` | **`1.49×`** |
+  | `6`（全跳过） | `none` | **`0.000000`** | **`0.0`** | `104.85` | `72.03` | **`1.46×`** |
+- **EXP-009 实测结果（LIBERO-Plus 2 相机 `active_views=("head","left")`）**：
+  - `DA3TeacherPort` 与 `FlowTeacherPort` 教师前向调用均从 `3` 次降至 **`2` 次（-33.33% 冻结教师算力）**；
+  - 右腕黑块 80 槽位 DA3 特征绝对和严格为 **`0.0`**（RoboTwin 3 相机为 `640.0`），光流可见槽位数严格为 **`0`**（RoboTwin 为 `400`），彻底根除黑块噪声污染。
+
+---
+
+### EXP-010 ~ EXP-011：真实预训练 DINOv2 ViT 跨层防坍缩 & 真实 Wan2.2 3D vs 1D RoPE 决定性实证（2026-12-03 15:35）
+- **命令**：`PYTHONPATH=. ~/venv/bin/python scripts/run_colab_cuda_benchmarks.py --exps exp3,exp4 --out /tmp/exp10_11_verified.json`
+- **EXP-010（真实 HuggingFace/timm 预训练 `vit_small_patch14_dinov2.lvd142m`）**：
+  - 实测真实 DINOv2 4 个提取层 `[2, 5, 8, 11]` 的原始 RMS 分别为 **`[0.030, 0.063, 0.175, 0.999]`**（浅层与深层幅值相差 **33.3 倍**！）。
+  - 旧版（未归一化 + 仅最后一层 VICReg）：`pred_std_min = 0.4025`，`cos = 0.3078`；
+  - **P0 修复（逐 token LayerNorm + 4 层全开 VICReg）**：`pred_std_min =` **`0.9043` (+2.25×，前层零坍缩)**，`cos =` **`0.3870` (+7.92 pp)**！
+- **EXP-011（真实 Wan2.2 `precompute_freqs_cis_3d` + `rope_apply` `(22,21,21)`，预训练局部性 Q/K 先验、零 `slot_pe`、每步全新随机场景防止死记硬背）**：
+  | RoPE 模式 | `mse` (step 0) | `mse` (step 59) | MSE 降幅 | `cos` (step 0) | `cos` (step 59) |
+  |---|---:|---:|---:|---:|---:|
+  | `wan_rope_1d`（旧版 1D 位置） | `1.0611` | `1.0302` | `-2.9%` | `-0.0068` | `0.1482` |
+  | **`wan_rope_spatial_3d`（P02 3D 对齐）** | `1.0622` | **`0.6731`** | **`-36.6%`（12.6× 降幅！）** | `-0.0060` | **`0.6494`（+50.12 pp / 4.38×！）** |
+- **科学结论**：结合 EXP-006 与 EXP-011，构成完整因果闭环——只要视频骨干具备预训练的空间局部性 Q/K 对齐（Wan2.2-5B 预训练天然具备），我们的 **P02 连续 3D 空间查询 RoPE** 即使在**完全不给 `slot_pe`** 且每步换全新场景的极限压力测试下，也能把空间跨流对齐余弦相似度直接推高 **4.38 倍（`0.148 → 0.649`）**！
 
 ---
 

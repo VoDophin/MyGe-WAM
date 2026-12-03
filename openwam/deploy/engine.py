@@ -173,6 +173,8 @@ class JointInferenceEngine(BaseInferenceEngine):
             return value is True
         if name == "profile":
             return value is False
+        if name == "use_aux_kv_prefill":
+            return value is False
         if name == "vace_cache":
             return not bool(value)
         if name == "prompt_embed_cache":
@@ -212,6 +214,11 @@ class JointInferenceEngine(BaseInferenceEngine):
         self._decode_video = True
         if optimization:
             self._decode_video = getattr(optimization, "decode_video", True)
+
+        # P07 exact 1-pass Aux-KV Prefill (opt-in; default False preserves R1)
+        self._aux_kv_prefill = bool(getattr(optimization, "aux_kv_prefill", False)) if optimization else False
+        if self._aux_kv_prefill:
+            logger.info("P07 exact 1-pass Aux-KV Prefill enabled via deploy config")
 
         # Profiling
         self._profile = os.environ.get("WAM_PROFILE", "0") == "1"
@@ -360,6 +367,7 @@ class JointInferenceEngine(BaseInferenceEngine):
                 "proprio": proprio,
                 "cfg_scale": self._cfg_scale,
                 "cfg_merge": self._cfg_merge,
+                "use_aux_kv_prefill": bool(conditions.get("use_aux_kv_prefill", self._aux_kv_prefill)),
             }
         )
         result = self.architecture.generate(**generate_kwargs)

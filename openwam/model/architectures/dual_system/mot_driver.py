@@ -55,6 +55,7 @@ class AuxKVCache:
     prefix_kv_len: int
     depth_group_collector: dict[int, Tensor]
     vstate_final: "BlockLoopState"
+    aux_injection_start_layer: int = 0
 
 
 class DualSystemMoTDriver:
@@ -492,15 +493,26 @@ class DualSystemMoTDriver:
         # rows — e.g. Cosmos3's cached und text stream). ``_step_impl`` needs no
         # change: it splits the attention output by query lengths, and SDPA
         # handles the resulting rectangular mask.
+        start_layer = int(getattr(depth_group, "aux_injection_start_layer", 0)) if depth_group is not None else 0
+        early_attn_mask: Optional[Tensor] = None
+        if start_layer > 0 and s_3d > 0:
+            early_attn_mask = attn_mask.clone()
+            # Hide unsupervised early-layer aux tokens from ActionDiT (P08)
+            early_attn_mask[s_video + s_3d :, s_video : s_video + s_3d] = False
+            early_attn_mask = widen_mask_for_prefix_kv(early_attn_mask, vstate)
         attn_mask = widen_mask_for_prefix_kv(attn_mask, vstate)
 
         for layer_id in range(self.num_layers):
-            layer_gate = action_aux_gate_alphas[layer_id] if action_aux_gate_alphas is not None else None
+            is_early = early_attn_mask is not None and layer_id < start_layer
+            layer_mask = early_attn_mask if is_early else attn_mask
+            layer_gate = None if is_early else (
+                action_aux_gate_alphas[layer_id] if action_aux_gate_alphas is not None else None
+            )
             vstate, astate = self.step(
                 layer_id,
                 vstate,
                 astate,
-                attn_mask=attn_mask,
+                attn_mask=layer_mask,
                 use_gradient_checkpointing=use_gradient_checkpointing,
                 use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
                 s_aux=s_3d,
@@ -577,6 +589,7 @@ class DualSystemMoTDriver:
             prefix_kv_len=prefix_len,
             depth_group_collector=collector,
             vstate_final=vstate,
+            aux_injection_start_layer=int(getattr(depth_group, "aux_injection_start_layer", 0)),
         )
 
     @torch.no_grad()
@@ -601,7 +614,12 @@ class DualSystemMoTDriver:
             if k_v.dtype != q_a.dtype:
                 k_v = k_v.to(dtype=q_a.dtype)
                 v_v = v_v.to(dtype=q_a.dtype)
-            if action_aux_gate_alphas is not None and kv_cache.s_aux > 0:
+            if kv_cache.s_aux > 0 and layer_id < kv_cache.aux_injection_start_layer:
+                # P08 early layer: skip all cached aux keys for ActionDiT (exact match with early_attn_mask)
+                k_base = torch.cat([k_v[:, :aux_col_start], k_a], dim=1)
+                v_base = torch.cat([v_v[:, :aux_col_start], v_a], dim=1)
+                attn_a = self._mixed_attention(q_a, k_base, v_base, attn_mask=None)
+            elif action_aux_gate_alphas is not None and kv_cache.s_aux > 0:
                 k_base = torch.cat([k_v[:, :aux_col_start], k_a], dim=1)
                 v_base = torch.cat([v_v[:, :aux_col_start], v_a], dim=1)
                 k_aux = k_v[:, aux_col_start:aux_col_end]

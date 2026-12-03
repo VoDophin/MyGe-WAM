@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
 
 import torch
 from torch import Tensor, nn
@@ -120,6 +120,7 @@ class FlowTeacherPort(nn.Module):
         offline: bool = True,
         device: Optional[torch.device] = None,
         per_view_canvas: bool = False,
+        active_views: Sequence[str] = ("head", "left", "right"),
     ) -> None:
         super().__init__()
         self.grid_h = int(grid_hw[0])
@@ -128,6 +129,7 @@ class FlowTeacherPort(nn.Module):
         self.offline = bool(offline)
         self.ckpt = ckpt
         self.per_view_canvas = bool(per_view_canvas)
+        self.active_views = tuple(str(v) for v in active_views)
 
         model = _load_cotracker(code_root=code_root, ckpt=ckpt, offline=self.offline)
         model.eval()
@@ -165,11 +167,17 @@ class FlowTeacherPort(nn.Module):
                 split_lcanvas_pixels,
             )
 
-            layout = LCanvasLayout(canvas_hw=(height, width), grid_hw=(self.grid_h, self.grid_w))
+            layout = LCanvasLayout(
+                canvas_hw=(height, width), grid_hw=(self.grid_h, self.grid_w), active_views=self.active_views
+            )
             crops = split_lcanvas_pixels(video, layout)  # each (B, T, 3, h_v, w_v)
             tracks_by_view: dict[str, Tensor] = {}
             vis_by_view: dict[str, Tensor] = {}
+            inactive_views: list[tuple[str, object]] = []
             for view_name, sl in layout.views.items():
+                if view_name not in self.active_views:
+                    inactive_views.append((view_name, sl))
+                    continue
                 v_vid = crops[view_name]
                 vh, vw = sl.pixel_hw
                 v_queries = build_grid_queries(sl.grid_hw, (vh, vw), video.device, video.dtype)
@@ -184,6 +192,16 @@ class FlowTeacherPort(nn.Module):
                 offset = torch.tensor([float(sl.px0), float(sl.py0)], device=v_tracks.device, dtype=v_tracks.dtype)
                 tracks_by_view[view_name] = v_tracks + offset.view(1, 1, 1, 2)
                 vis_by_view[view_name] = v_vis
+            if inactive_views:
+                ref_t = next(iter(tracks_by_view.values()))
+                ref_v = next(iter(vis_by_view.values()))
+                for v_name, sl in inactive_views:
+                    tracks_by_view[v_name] = torch.zeros(
+                        (ref_t.shape[0], ref_t.shape[1], sl.num_slots, 2), device=ref_t.device, dtype=ref_t.dtype
+                    )
+                    vis_by_view[v_name] = torch.zeros(
+                        (ref_v.shape[0], ref_v.shape[1], sl.num_slots), device=ref_v.device, dtype=ref_v.dtype
+                    )
             tracks = reassemble_lcanvas_tokens(tracks_by_view, layout, slot_dim=2)
             visibility = reassemble_lcanvas_tokens(vis_by_view, layout, slot_dim=2)
             return tracks, visibility

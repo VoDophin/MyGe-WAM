@@ -503,6 +503,8 @@ class OpenWAMTrainer:
             self,
             action_lr=float(t.action_lr) if getattr(t, "action_lr", None) else None,
             video_lr=float(t.video_lr) if getattr(t, "video_lr", None) else None,
+            aux_lr=float(t.aux_lr) if getattr(t, "aux_lr", None) else None,
+            aux_gate_zero_wd=bool(getattr(t, "aux_gate_zero_wd", True)),
         )
         betas = tuple(getattr(t, "adam_betas", [0.9, 0.95]))
         # ``optimizer_type`` exists so a single-card smoke can fit in VRAM:
@@ -877,6 +879,12 @@ class OpenWAMTrainer:
             # not cross-rank reduced).
             for layer_id, value in (metrics.get("distill_layers") or {}).items():
                 log_dict[f"train/loss_3d_q{layer_id}"] = value
+            # W14-7: live Flamingo-MoT & repr_gate opening telemetry (no-op when no gate active)
+            from openwam.model.architectures.dual_system.aux_selfcheck import collect_aux_gate_telemetry
+
+            unwrapped_arch = self.accelerator.unwrap_model(self.architecture) if hasattr(self, "accelerator") else self.architecture
+            for gkey, gval in collect_aux_gate_telemetry(unwrapped_arch).items():
+                log_dict[f"train/{gkey}"] = gval
             wandb_run.log(log_dict, step=global_step)
 
         if not debug:

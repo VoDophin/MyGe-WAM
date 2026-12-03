@@ -61,8 +61,11 @@ def main() -> int:
         "openwam/model/video_backbone/multiview_canvas.py",
         "openwam/model/video_backbone/wan/action_tokens.py",
         "openwam/model/video_backbone/wan/spatial_query_rope.py",
+        "openwam/deploy/engine.py",
+        "openwam/deploy/server.py",
         "openwam/train/openwam_trainer.py",
         "openwam/train/utils/ckpt_model_loader.py",
+        "openwam/train/utils/optimizer_groups.py",
         "openwam/train/utils/training_utils.py",
         "scripts/analyze_libero_plus_repr.py",
         "scripts/analyze_robotwin_repr.py",
@@ -79,6 +82,8 @@ def main() -> int:
         "scripts/probe_aux_reliance.py",
         "scripts/run_mechanism_micro_experiments.py",
         "scripts/run_wu4_experiments.py",
+        "scripts/run_wu5_experiments.py",
+        "scripts/run_colab_cuda_benchmarks.py",
         "scripts/stage1_watchdog.py",
         "scripts/verify_local.py",
         "tests/test_aux_p0_fixes.py",
@@ -87,6 +92,8 @@ def main() -> int:
         "tests/test_causal_aux_kv_prefill.py",
         "tests/test_deploy_aux_audit.py",
         "tests/test_flamingo_mot_gate_and_generate_kv.py",
+        "tests/test_p08_layer_selective_and_deploy_kv.py",
+        "tests/test_optimizer_aux_groups_and_telemetry.py",
         "tests/test_multiview_canvas.py",
         "tests/test_spatial_3d_rope.py",
         "tests/test_gemo_group.py",
@@ -316,7 +323,16 @@ def main() -> int:
     import tests.test_flamingo_mot_gate_and_generate_kv as t_fg
 
     t_fg.test_source_wiring_for_flamingo_mot_gate_and_generate_kv_prefill()
-    print("[PASS] Wave B + W7..W13 audit, E2E pipeline, warmstart, P06/P07/Flamingo-MoT, latency, dashboard, Stage-4 & PR hygiene: 26/26 tests")
+    import tests.test_p08_layer_selective_and_deploy_kv as t_p08
+
+    t_p08.test_deploy_yaml_and_server_expose_aux_kv_prefill()
+    import tests.test_optimizer_aux_groups_and_telemetry as t_opt
+
+    t_opt.test_build_trainable_parameters_preserves_flat_list_when_no_overrides()
+    t_opt.test_build_trainable_parameters_separates_aux_lr_and_zero_wd_gates()
+    t_opt.test_collect_aux_gate_telemetry_pure_python()
+    t_opt.test_gemo_loss_balancer_state_dict_resume_continuity()
+    print("[PASS] Wave B + W7..W14 audit, E2E pipeline, warmstart, P06/P07/P08/Flamingo-MoT, deploy KV, opt-groups, EMA resume, telemetry & PR hygiene: 31/31 tests")
 
     # 6. Launcher & YAML P0 invariants
     train_sh = (REPO_ROOT / "train.sh").read_text(encoding="utf-8")
@@ -364,12 +380,16 @@ def main() -> int:
         "research/PROPOSALS/P05_vjepa_latent_vs_explicit_gemo.md",
         "research/PROPOSALS/P06_multi_horizon_3d_dynamics.md",
         "research/PROPOSALS/P07_causal_aux_kv_prefill.md",
+        "research/PROPOSALS/P08_layer_selective_aux_injection.md",
         "research/KNOWLEDGE_NOTES/README.md",
         "research/KNOWLEDGE_NOTES/01_wam_mot_and_flow_matching.md",
         "research/KNOWLEDGE_NOTES/02_3d_rope_and_multiview_geometry.md",
         "research/KNOWLEDGE_NOTES/03_representation_collapse_gating_and_probing.md",
         "research/KNOWLEDGE_NOTES/04_training_infra_grad_ckpt_and_deploy.md",
         "research/KNOWLEDGE_NOTES/05_scientific_experiments_and_diagnosis.md",
+        "research/KNOWLEDGE_NOTES/06_frozen_vision_teachers_da3_cotracker3_dinov3_vjepa.md",
+        "research/KNOWLEDGE_NOTES/07_optimizer_lr_schedules_and_warmstart_dynamics.md",
+        "research/KNOWLEDGE_NOTES/08_end_to_end_code_walkthrough_and_faq.md",
         "research/PAPER_OUTLINE.md",
         "research/PAPER_DRAFT_SECTIONS.md",
         "research/paper/main.tex",

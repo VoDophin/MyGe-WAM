@@ -486,17 +486,26 @@ def run_gpu_exp004_wan_rope_locality_cuda() -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run real CUDA GPU experiments for MyGe-WAM on Colab.")
+    parser = argparse.ArgumentParser(description="Run real CUDA/CPU experiments for MyGe-WAM.")
     parser.add_argument("--out", type=Path, default=Path("research/reports/colab_gpu_verified.json"))
+    parser.add_argument(
+        "--exps",
+        type=str,
+        default="exp1,exp2,exp3,exp4",
+        help="Comma-separated subset of experiments to run (exp1,exp2,exp3,exp4).",
+    )
     args = parser.parse_args(argv)
+    selected = {x.strip().lower() for x in args.exps.split(",") if x.strip()}
 
-    report = {
-        "hardware": _cuda_info(),
-        "GPU_EXP_001_mot_cuda_latency_vram": run_gpu_exp001_mot_cuda_latency_and_vram(),
-        "GPU_EXP_002_flamingo_zero_shock_vram": run_gpu_exp002_flamingo_zero_shock_and_gradckpt_vram(),
-        "GPU_EXP_003_real_pretrained_vit_collapse": run_gpu_exp003_real_pretrained_vit_collapse_fix(),
-        "GPU_EXP_004_wan_rope_locality_cuda": run_gpu_exp004_wan_rope_locality_cuda(),
-    }
+    report: dict[str, Any] = {"hardware": _cuda_info()}
+    if "exp1" in selected:
+        report["GPU_EXP_001_mot_cuda_latency_vram"] = run_gpu_exp001_mot_cuda_latency_and_vram()
+    if "exp2" in selected:
+        report["GPU_EXP_002_flamingo_zero_shock_vram"] = run_gpu_exp002_flamingo_zero_shock_and_gradckpt_vram()
+    if "exp3" in selected:
+        report["GPU_EXP_003_real_pretrained_vit_collapse"] = run_gpu_exp003_real_pretrained_vit_collapse_fix()
+    if "exp4" in selected:
+        report["GPU_EXP_004_wan_rope_locality_cuda"] = run_gpu_exp004_wan_rope_locality_cuda()
     text = json.dumps(report, indent=2)
     print(text)
     args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -62,6 +62,17 @@ class GeMoLossBalancer:
         self.ema_depth: float | None = None
         self.ema_flow: float | None = None
 
+    def state_dict(self) -> dict[str, float | None]:
+        """Serialize EMA state for checkpoint save/resume continuity."""
+        return {"ema_depth": self.ema_depth, "ema_flow": self.ema_flow}
+
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        """Restore EMA state from a checkpoint dict (ignores None / negative sentinels)."""
+        ed = state.get("ema_depth")
+        ef = state.get("ema_flow")
+        self.ema_depth = float(ed) if (ed is not None and float(ed) > 0.0) else None
+        self.ema_flow = float(ef) if (ef is not None and float(ef) > 0.0) else None
+
     def update_and_get_scales(self, raw_depth: float, raw_flow: float) -> tuple[float, float]:
         """Update EMAs with detached scalar losses and return ``(scale_depth, scale_flow)``."""
         d_val = max(float(raw_depth), self.eps)
@@ -339,6 +350,7 @@ def _build_torch_gemo_symbols():
             aux_sees_action=bool(block.get("aux_sees_action", True)),
             action_aux_residual_gate=bool(block.get("action_aux_residual_gate", False)),
             num_trunk_layers=int(num_trunk_layers or block.get("num_trunk_layers", 30)),
+            aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
             horizons=horizons,
             flow_teacher=str(block.get("flow_teacher", "cotracker3_offline")),
             flow_teacher_ckpt=block.get("flow_teacher_ckpt"),

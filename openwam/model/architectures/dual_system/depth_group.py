@@ -401,6 +401,9 @@ class DepthGroupSpec:
     #: with full unit gradient sech^2(0)=1.0.
     action_aux_residual_gate: bool = False
     num_trunk_layers: int = 30
+    #: P08 opt-in: first MoT layer where ActionDiT attends to aux tokens (0 = legacy all layers;
+    #: e.g. 14 = skip unsupervised early layers 0..13 to prevent noisy query pollution).
+    aux_injection_start_layer: int = 0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -423,6 +426,10 @@ class DepthGroupSpec:
             raise ValueError(
                 f"aux_gate_mode must be 'none', 'scalar', 'per_view' or 'context_adaptive', "
                 f"got {self.aux_gate_mode!r}."
+            )
+        if int(self.aux_injection_start_layer) < 0:
+            raise ValueError(
+                f"aux_injection_start_layer must be non-negative, got {self.aux_injection_start_layer!r}."
             )
 
     @property
@@ -680,6 +687,7 @@ def depth_group_spec_from_config(
         aux_sees_action=bool(block.get("aux_sees_action", True)),
         action_aux_residual_gate=bool(block.get("action_aux_residual_gate", False)),
         num_trunk_layers=int(num_trunk_layers or block.get("num_trunk_layers", 30)),
+        aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
     )
 
 

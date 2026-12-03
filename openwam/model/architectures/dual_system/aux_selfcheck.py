@@ -64,6 +64,9 @@ def format_aux_startup_banner(
                 f"rope_mode={getattr(spec, 'rope_mode', '1d')}",
                 f"per_view_canvas={bool(getattr(spec, 'per_view_canvas', False))}",
                 f"aux_gate_mode={getattr(spec, 'aux_gate_mode', 'none')}",
+                f"aux_sees_action={bool(getattr(spec, 'aux_sees_action', True))}",
+                f"flamingo_gate={bool(getattr(spec, 'action_aux_residual_gate', False))}",
+                f"start_layer={int(getattr(spec, 'aux_injection_start_layer', 0))}",
                 f"inference_noise_mode={getattr(spec, 'inference_noise_mode', 'step')}",
             ]
         )
@@ -72,8 +75,57 @@ def format_aux_startup_banner(
     return " ".join(parts)
 
 
+def _to_float_list(param: Any) -> list[float]:
+    """Convert a Torch Parameter/Tensor or plain sequence into a flat list of Python floats."""
+    if hasattr(param, "detach"):
+        raw = param.detach().float().reshape(-1).tolist()
+        return [float(x) for x in raw]
+    if isinstance(param, (int, float)):
+        return [float(param)]
+    return [float(x) for x in param]
+
+
+def collect_aux_gate_telemetry(architecture: Any) -> dict[str, float]:
+    """Read live Flamingo-MoT & repr_gate opening magnitudes (pure Python + Torch-safe).
+
+    Returns ``{}`` when no gate is active (zero overhead on B0 / ungated runs).
+    """
+    import math
+
+    arm_name, _spec, _lam_key = detect_active_aux_arm(architecture)
+    if arm_name == "none":
+        return {}
+    stream = getattr(architecture, f"{arm_name}_group_stream", None)
+    if stream is None:
+        return {}
+
+    metrics: dict[str, float] = {}
+    flamingo_alpha = getattr(stream, "action_aux_gate_alpha", None)
+    if flamingo_alpha is not None:
+        vals = [abs(math.tanh(x)) for x in _to_float_list(flamingo_alpha)]
+        if vals:
+            mid = max(1, len(vals) // 2)
+            metrics["aux_flamingo_gate_abs_mean"] = round(sum(vals) / len(vals), 5)
+            metrics["aux_flamingo_gate_abs_max"] = round(max(vals), 5)
+            metrics["aux_flamingo_gate_shallow_mean"] = round(sum(vals[:mid]) / len(vals[:mid]), 5)
+            if len(vals) > mid:
+                metrics["aux_flamingo_gate_deep_mean"] = round(sum(vals[mid:]) / len(vals[mid:]), 5)
+
+    repr_gate = getattr(stream, "aux_gate", None)
+    if repr_gate is not None and getattr(repr_gate, "alpha", None) is not None:
+        rvals = [abs(math.tanh(x)) for x in _to_float_list(repr_gate.alpha)]
+        if rvals:
+            metrics["aux_repr_gate_abs_mean"] = round(sum(rvals) / len(rvals), 5)
+            if len(rvals) == 3:
+                metrics["aux_repr_gate_head"] = round(rvals[0], 5)
+                metrics["aux_repr_gate_left"] = round(rvals[1], 5)
+                metrics["aux_repr_gate_right"] = round(rvals[2], 5)
+    return metrics
+
+
 __all__ = [
     "AUX_ARM_ATTRS",
+    "collect_aux_gate_telemetry",
     "detect_active_aux_arm",
     "format_aux_startup_banner",
 ]

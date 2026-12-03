@@ -99,6 +99,8 @@ PR_SLICES: dict[str, tuple[str, ...]] = {
         "tests/test_aux_verifier.py",
         "tests/test_causal_aux_kv_prefill.py",
         "tests/test_flamingo_mot_gate_and_generate_kv.py",
+        "tests/test_p08_layer_selective_and_deploy_kv.py",
+        "tests/test_optimizer_aux_groups_and_telemetry.py",
         "tests/test_deploy_aux_audit.py",
         "tests/test_scene_flow_and_schedule.py",
         "tests/test_temporal_geometry_and_latency.py",

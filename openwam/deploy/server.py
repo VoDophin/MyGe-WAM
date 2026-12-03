@@ -512,6 +512,13 @@ def _build_argparser() -> argparse.ArgumentParser:
         help="Enable architecture-specific compile fast paths: true or false.",
     )
     parser.add_argument(
+        "--aux-kv-prefill",
+        type=_normalize_compile_enabled_arg,
+        default=None,
+        dest="aux_kv_prefill",
+        help="Enable P07 exact 1-pass Aux-KV Prefill fast inference: true or false.",
+    )
+    parser.add_argument(
         "--inference-mode",
         choices=("sync", "async"),
         default=None,
@@ -640,6 +647,8 @@ def resolve_deploy_args(args):
     cfg = _apply_execution_cli_overrides(cfg, args)
     _validate_inference_config(cfg)
     _apply_compile_enabled_override(cfg, args.compile_enabled)
+    if getattr(args, "aux_kv_prefill", None) is not None:
+        OmegaConf.update(cfg, "optimization.aux_kv_prefill", args.aux_kv_prefill, merge=False)
 
     # Checkpoint dir: CLI --ckpt-dir > checkpoint_path in the deploy yaml.
     ckpt_dir = args.ckpt_dir

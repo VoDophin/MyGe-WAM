@@ -21,7 +21,20 @@
 
 ---
 
-## Agent Morning Summary (Latest Work Unit — WU-4, 2026-12-03 11:59–13:17)
+## Agent Morning Summary (Latest Work Unit — WU-5, 2026-12-03 15:22–15:40)
+
+1. **真实预训练 DINOv2 (`EXP-010`) + 真实 Wan2.2 3D vs 1D RoPE 决定性实证 (`EXP-011`)**（已写入 [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)）：
+   - **EXP-011（P02 3D 空间 RoPE 铁证）**：直接调用官方 `dit.py` 的 `precompute_freqs_cis_3d` + `rope_apply` `(22,21,21)`，在**零 `slot_pe` + 每步全新随机场景（杜绝死记硬背）**下，旧版 1D RoPE 60 步仅达 `cos = 0.1482`（MSE 降 2.9%），而我们的 **`wan_rope_spatial_3d` 飙升至 `cos = 0.6494`（+50.12 pp / 4.38×！）且 MSE 骤降 36.6%（`1.062 → 0.673`）**！
+   - **EXP-010（真实 HuggingFace 预训练 `vit_small_patch14_dinov2.lvd142m`）**：实测真实层间 RMS 跨度 **33.3×**（`[0.030, 0.063, 0.175, 0.999]`），P0 修复将 `pred_std_min` 从 `0.4025` 提升至 **`0.9043`（+2.25×）**、`cos` 从 `0.3078` 提升至 **`0.3870`（+7.92 pp）**。
+2. **三大系统级工程升级 + `EXP-008 / EXP-009` 实测（`254 passed, 0 failed`）**：
+   - **P07 部署引擎接入（`W14-1`）**：将 `optimization.aux_kv_prefill` 与 `--aux-kv-prefill` 接入 `configs/deploy.yaml`、`engine.py`、`server.py`；
+   - **P08 层选择性注入（`W14-2` / `EXP-008`）**：新增 `aux_injection_start_layer` 跳过浅层未监督噪声 token，`L_start=4` 使第 0 步动作扰动骤降 **-88.6%**，且与正式 `JointInferenceEngine` P07 KV-Prefill 全档保持 **`max_abs_diff = 0.0`**（实测提速 `1.49×–1.58×`）；
+   - **LIBERO-Plus 跳黑块（`W14-3` / `EXP-009`）**：3 大冻结教师端口接入 `active_views=("head","left")`，冻结教师前向直接减少 **33.33%** 且右腕黑块特征严格为 `0.0` / `visible = 0`。
+3. **知识精讲扩充至 6 篇（[KNOWLEDGE_NOTES/README.md](KNOWLEDGE_NOTES/README.md)）**：新增 [06_frozen_vision_teachers_da3_cotracker3_dinov3_vjepa.md](KNOWLEDGE_NOTES/06_frozen_vision_teachers_da3_cotracker3_dinov3_vjepa.md) 深度拆解四大冻结视觉教师。
+
+---
+
+### Previous Summary (WU-4, 2026-12-03 11:59–13:17)
 
 1. **正式实验记录本已建立（[research/EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)）**：按时间顺序归档全部真实运行实验 `EXP-000`～`EXP-007`（含命令、硬件、种子、原始指标与根因分析，绝无虚构数据）。
 2. **EXP-005 彻底攻克 EXP-001 的 Softmax 分母稀释（Flamingo-MoT 精确零休克残差门控）**：
