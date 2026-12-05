@@ -18,6 +18,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lyouyou_env.sh"
 
 MAX_GPUS="4"
+EXPLICIT_GPUS=""
 MAX_STEPS="6000"
 VARIANT="clean_50"
 SAVE_STEPS="1500"
@@ -29,6 +30,7 @@ EXTRA_OVERRIDES=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --max-gpus) MAX_GPUS="$2"; shift 2 ;;
+        --gpus) EXPLICIT_GPUS="$2"; shift 2 ;;
         --max-steps) MAX_STEPS="$2"; shift 2 ;;
         --variant) VARIANT="$2"; shift 2 ;;
         --save-steps) SAVE_STEPS="$2"; shift 2 ;;
@@ -45,7 +47,11 @@ if (( MAX_GPUS > 4 )); then
     MAX_GPUS=4
 fi
 
-IDLE_GPUS="$(pick_idle_gpus "${MAX_GPUS}")"
+if [[ -n "${EXPLICIT_GPUS}" ]]; then
+    IDLE_GPUS="${EXPLICIT_GPUS}"
+else
+    IDLE_GPUS="$(pick_idle_gpus "${MAX_GPUS}")"
+fi
 IFS=',' read -ra GPU_ARR <<< "${IDLE_GPUS}"
 NUM_GPUS="${#GPU_ARR[@]}"
 if (( NUM_GPUS < 1 || NUM_GPUS > 4 )); then

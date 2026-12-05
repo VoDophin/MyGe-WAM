@@ -220,42 +220,37 @@ def test_eval_aux_compile_opt_in_and_no_collector_parity() -> None:
     except ImportError:
         return
 
-    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec, inject_depth_group_tokens
-    from openwam.model.architectures.dual_system.mot_driver import DualSystemMoTDriver
-    from tests.test_depth_group_first_frame import _RecordingBackbone
+    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec
+    from tests.test_depth_group_runtime import _make_driver, _make_joint_states
 
     torch.manual_seed(7)
-    vb = _RecordingBackbone(dim=64, num_layers=2, num_heads=4)
-    ab = _TinyActionDiT(dim=64, num_layers=2, num_heads=4)
-    driver = DualSystemMoTDriver(vb, ab)
+    driver, vb, ab = _make_driver(num_layers=4, dim=32)
     spec = DepthGroupSpec(
-        enable=True,
-        num_query_tokens=8,
-        readout_layers=(1,),
+        dim=32,
+        teacher_dim=16,
+        readout_layers=(1, 3),
         timestep_mode="inherit",
         aux_sees_action=False,
         action_sees_future_video=True,
         future_video_sees_aux=False,
     )
-    latents = torch.randn(1, 4, 2, 3, 4)
-    timestep = torch.tensor([500.0])
-    aux_tokens = torch.randn(1, 8, 64)
-    noisy_actions = torch.randn(1, 6, 14)
-    gate_alphas = torch.tensor([0.05, 0.12])
+    v1, a1 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
+    v2, a2 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
+    v2.hidden_states = v1.hidden_states.clone()
+    v2.context = v1.context.clone()
+    a2.payload.x_action = a1.payload.x_action.clone()
+    a2.payload.context = a1.payload.context.clone()
+    gate_alphas = torch.tensor([0.05, 0.08, 0.10, 0.12])
 
-    v1 = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
-    a1 = ab.prepare_state(noisy_actions, timestep)
-    collector = {}
-    v1_out, a1_out = driver.run_joint_loop(
-        v1, a1, depth_group=spec, depth_group_collector=collector, collect_aux_readouts=True, action_aux_gate_alphas=gate_alphas
-    )
-    assert 1 in collector
-
-    v2 = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
-    a2 = ab.prepare_state(noisy_actions, timestep)
-    v2_out, a2_out = driver.run_joint_loop(
-        v2, a2, depth_group=spec, depth_group_collector=None, collect_aux_readouts=False, action_aux_gate_alphas=gate_alphas
-    )
+    collector: dict = {}
+    with torch.no_grad():
+        v1_out, a1_out = driver.run_joint_loop(
+            v1, a1, depth_group=spec, depth_group_collector=collector, collect_aux_readouts=True, action_aux_gate_alphas=gate_alphas
+        )
+        assert sorted(collector) == [1, 3]
+        v2_out, a2_out = driver.run_joint_loop(
+            v2, a2, depth_group=spec, depth_group_collector=None, collect_aux_readouts=False, action_aux_gate_alphas=gate_alphas
+        )
     assert torch.allclose(v1_out.hidden_states, v2_out.hidden_states, atol=0.0, rtol=0.0)
     assert torch.allclose(a1_out.payload.x_action, a2_out.payload.x_action, atol=0.0, rtol=0.0)
 
@@ -269,34 +264,29 @@ def test_v3_plug_and_play_frozen_backbones_and_future_video_drop() -> None:
     except ImportError:
         return
 
-    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec, inject_depth_group_tokens
-    from openwam.model.architectures.dual_system.mot_driver import DualSystemMoTDriver
-    from tests.test_depth_group_first_frame import _RecordingBackbone
+    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec
+    from tests.test_depth_group_runtime import _make_driver, _make_joint_states
 
     torch.manual_seed(11)
-    vb = _RecordingBackbone(dim=64, num_layers=2, num_heads=4)
-    ab = _TinyActionDiT(dim=64, num_layers=2, num_heads=4)
+    driver, vb, ab = _make_driver(num_layers=4, dim=32)
     vb.requires_grad_(False)
     ab.requires_grad_(False)
-    driver = DualSystemMoTDriver(vb, ab)
     spec = DepthGroupSpec(
-        enable=True,
-        num_query_tokens=8,
-        readout_layers=(1,),
+        dim=32,
+        teacher_dim=16,
+        readout_layers=(1, 3),
         timestep_mode="inherit",
         aux_sees_action=False,
         action_sees_future_video=True,
         future_video_sees_aux=False,
         future_video_drop_prob=0.35,
     )
-    latents = torch.randn(1, 4, 2, 3, 4)
-    timestep = torch.tensor([500.0])
-    aux_tokens = torch.nn.Parameter(torch.randn(1, 8, 64))
-    gate_alphas = torch.nn.Parameter(torch.tensor([0.05, 0.05]))
-    noisy_actions = torch.randn(1, 6, 14)
+    v, a = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
+    s_video = int(v.grid_frames) * v.grid_height * v.grid_width
+    aux_tokens = torch.nn.Parameter(v.hidden_states[:, s_video:, :].detach().clone())
+    v.hidden_states = torch.cat([v.hidden_states[:, :s_video, :].detach(), aux_tokens], dim=1)
+    gate_alphas = torch.nn.Parameter(torch.tensor([0.05, 0.05, 0.05, 0.05]))
 
-    v = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
-    a = ab.prepare_state(noisy_actions, timestep)
     _, a_out = driver.run_joint_loop(
         v,
         a,
