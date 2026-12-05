@@ -17,8 +17,8 @@
 | **12.4B Step-0 零冲击诊断** | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | [diagnose_b0_vs_gemo.py](../scripts/diagnose_b0_vs_gemo.py) | `GPU 4` 实机 `B0` 12.4B 权重直测 | `B0 vs clean_50 GT` + `v2 Step-0 vs B0`（10 步 ODE / 300 层 `bf16`） | `B0 vs GT MAE=0.01109`; **`v2 Step-0 vs B0 MAE=0.000588`** |
 | **`Mutual-GeMo v2` 训练** (`PHASE3-V2-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | [robotwin_mutual_gemo_from_b0_5090.yaml](../configs/experiment/robotwin_mutual_gemo_from_b0_5090.yaml) + 单卡 override | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v2_1gpu_main/2026-12-05_15-37-56/` (`checkpoint_step_1600.safetensors`) | **`action_sees_future_video=true`, `future_video_sees_aux=false`, `freeze_video_dit_weights_only=true`**, 1×5090, `max_steps=1600`, `grad_accum=4` (400 次更新), `lr=1.5e-5`, `aux_lr=3e-4`, `lambda_gemo=0.05` | `action_loss 0.0007`, `gemo -75%`, Flamingo `\|α\|_mean=0.00752` |
 | **`Mutual-GeMo v2` Clean 酸测 (20ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_acid_{lift_pot,cabinet}/` | `demo_clean`, 10ep×2, eager (`~11.2 it/s`) | **`lift_pot 10/10 (100%)`, `cabinet 10/10 (100%)`**（合计 **`20/20 = 100%`**） |
-| **`Mutual-GeMo v2` OOD 6×25 (150ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_probe6{a,b}_rand25/` | `demo_randomized`, 同种子 25ep×6 (`GPU 4` 已完，`GPU 5` 剩最后 9 集) | `lift_pot 23/25`, `cabinet 17/25`, `handover 15/25`, `dustbin 22/25`, `turn_switch 13/25`, `hanging_mug 4/16...` |
-| **`Mutual-GeMo v3` Plug-and-Play 训练** (`PHASE3-V3-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v3-pnp-init`) | [robotwin_mutual_gemo_v3_plug_and_play_5090.yaml](../configs/experiment/robotwin_mutual_gemo_v3_plug_and_play_5090.yaml) | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v3_pnp_1gpu/` | **双锁 5B Wan + 1B ActionDiT (`0%` OOD 遗忘)** + `future_video_drop_prob=0.35` + 强 `color_jitter=0.4` + 仅训 `15.6M` GeMo/Flamingo (`aux_lr=1e-3`) | 即将冒烟并开跑（~2.5h） |
+| **`Mutual-GeMo v2` OOD 6×25 (150ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_probe6{a,b}_rand25/` | `demo_randomized`, 25ep×6 全部完成 | **`97/150 = 64.7%`** vs `B0` `111/150 = 74.0%`（124 对同种子配对 McNemar `p=0.0266`，`hanging_mug` 独丢 `8 vs 1` 印证 `ActionDiT` clean 偏移） |
+| **`Mutual-GeMo v3` Plug-and-Play 训练** (`PHASE3-V3-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v3-pnp-init`, `fcf93a5`) | [robotwin_mutual_gemo_v3_plug_and_play_5090.yaml](../configs/experiment/robotwin_mutual_gemo_v3_plug_and_play_5090.yaml) | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v3_pnp_1gpu_main/` (`PID 1817659`, `GPU 4`) | **双锁 5B Wan + 1B ActionDiT (`0%` OOD 遗忘)** + `future_video_drop_prob=0.35` + 强 `color_jitter=0.4` + 仅训 `15.6M` GeMo/Flamingo (`aux_lr=1e-3`) | 训练进行中（`1600` 步，`~4h`，`gemo` 前 39 步已降 `-66%`） |
 
 ---
 
@@ -263,9 +263,17 @@
   | `put_object_cabinet` | `0/25 = 0.0%` | `51.0%` | `84.0%` | **`10 / 10 = 100.0%`** ✅ | **+100.0 pp** |
   | **酸测合计** | `1/50 = 2.0%` | `56.5%` | `92.0%` | **`20 / 20 = 100.0%`** ✅ | **+98.0 pp** |
   - 彻底证实 `Mutual-GeMo-WAM v2`（`action_sees_future_video: true` + `future_video_sees_aux: false` + Flamingo 零门控 + 锁 5B DiT 权重）完全治愈了 `v1` 的 Step-0 分布冲击与双臂崩溃！
-- **2. 6 大高难探针任务 150 集 `demo_randomized` (OOD) 同种子对决（vs `B0` `111/150 = 74.0%`，进行中）**：
-  - `GPU 5` (`v2_1600_probe6b_rand25`, `PID 1569725`, 已启动)：`put_bottles_dustbin, turn_switch, hanging_mug`（各 25 集 = 75 集，对标 `B0` `23/25, 13/25, 13/25`）。
-  - `GPU 4` (`v2_1600_probe6a_rand25`, `PID 1578058`, 已启动)：`lift_pot, put_object_cabinet, handover_block`（各 25 集 = 75 集，对标 `B0` `24/25, 19/25, 19/25`）。
+- **2. 6 大高难探针任务 150 集 `demo_randomized` (OOD) 全量对决完成（vs `B0` `111/150 = 74.0%`）**：
+  | 任务 (`demo_randomized`, 25 ep) | `B0` (30k 步, `variant=both`) | **`Mutual-GeMo v2` (step 1600, `clean_50`)** | 差值 | 同种子配对 (`B0_only / v2_only`) |
+  |---|---:|---:|---:|---:|
+  | `lift_pot` | `24/25 = 96.0%` | **`23/25 = 92.0%`** | `-4.0 pp` | `1 / 0` |
+  | `put_object_cabinet` | `19/25 = 76.0%` | **`17/25 = 68.0%`** | `-8.0 pp` | `1 / 0` |
+  | `handover_block` | `19/25 = 76.0%` | **`15/25 = 60.0%`** | `-16.0 pp` | `3 / 1` |
+  | `put_bottles_dustbin` | `23/25 = 92.0%` | **`22/25 = 88.0%`** | `-4.0 pp` | `2 / 1` |
+  | `turn_switch` | `13/25 = 52.0%` | **`13/25 = 52.0%`** | **`0.0 pp`** | `1 / 2`（配对胜） |
+  | `hanging_mug` | `13/25 = 52.0%` | **`7/25 = 28.0%`** | `-24.0 pp` | `8 / 1` |
+  | **6 任务合计** | **`111/150 = 74.0%`** | **`97/150 = 64.7%`** | **`-9.3 pp`** | **124 对配对 `n10=16, n01=5, McNemar p=0.0266`** |
+  - **关键科学结论**：`v2` 彻底治愈了 `v1` 的崩溃（`lift_pot` 暴涨 `+92 pp`，`demo_clean` `cabinet 10/10=100%` 超 `B0` `+16 pp`）；但因 `v2` 解锁了 `1.02B` `ActionDiT` 仅在 `clean_50` 上微调（而 `B0` 原训在 `variant=both`），导致最依赖纹理/背景泛化的 `hanging_mug` 独丢 `8 vs 1`（占全部分差一半以上），且 Flamingo 门控因 `FutureVideo` 懒惰捷径只开到 `0.0075` → 直接催生 **`Mutual-GeMo-WAM v3`**（双锁 5B Wan + 1B ActionDiT + `future_video_drop_prob=0.35` + 强 `color_jitter=0.4`，已于 `GPU 4` 启动 `PID 1817659`，`git_commit=fcf93a5`）。
 
 ---
 
