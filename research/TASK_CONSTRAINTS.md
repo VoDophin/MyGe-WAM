@@ -2,6 +2,10 @@
 
 > 定位：配合 [CHARTER.md](CHARTER.md)（顶层安全原则），定义长达数周/数月的跨波次研发中，**每一类任务的具体边界、准入门禁、止损条件（Kill Criteria）、代码分级权限与版本追溯规范**。
 > 原则：**宁可慢一点、每一步可复现、可归因，绝不盲目堆代码或盲目烧卡。**
+> **L0 存储铁律（严禁越界！）**：
+> 1. **任何远程 GPU 主机（含 `lyouyou` / `172.30.1.244`）**：可使用 GPU，但**绝对禁止写入 `/`、`/tmp`、`$HOME`（`/home/<user>`）**；一切代码、缓存（`TMPDIR/HF_HOME/TORCH_HOME/PIP_CACHE_DIR/XDG_CACHE_HOME/TRITON_CACHE_DIR/TORCHINDUCTOR_CACHE_DIR/WANDB_DIR/PYTHONPYCACHEPREFIX`）、日志、权重、输出全部严格放在 `/data/<user>/...`（如 `/data/liujiarui/myge_wam/`）！严禁修改他人目录（如 `/data/ganzhiwen` 仅只读复用共享资产）。
+> 2. **绝对禁止 kill 别人起的进程（严禁越界！）**：严禁对任何非本任务记录 PID 的进程执行 `kill` / `pkill` / `killall`；严禁抢占他人正在使用的 GPU（启动前必须核对 `nvidia-smi` 空闲卡与进程数 = 0）。
+> 3. **Windows 本机**：所有大数据集统一放在外置硬盘 `E:\Data` 目录下。
 
 ---
 

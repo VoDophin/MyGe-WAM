@@ -1,0 +1,41 @@
+{
+  "metadata": {
+    "date_local": "2026-12-03 19:45 +09:00",
+    "host": "myge-wam-gate1-cpu (GCP e2-standard-4 Spot, PyTorch CPU)",
+    "pytest_gate": "260 passed, 0 failed in 8.56s",
+    "script": "scripts/run_wu6_experiments.py"
+  },
+  "EXP_012_causal_probe_and_interventions": {
+    "layers_recorded": 6,
+    "mean_action_to_aux_mass": 0.85204,
+    "mean_head_entropy": 0.99988,
+    "full_vs_p07_kv_attn_mass_max_diff": 0.0,
+    "interventions": {
+      "zero": {"rmse": 0.003055, "relative_l2": 0.007949, "cosine_similarity": 0.999969},
+      "shuffle": {"rmse": 0.0, "relative_l2": 0.0, "cosine_similarity": 1.0},
+      "view_zero:head": {"rmse": 0.002212, "relative_l2": 0.005756, "cosine_similarity": 0.999983},
+      "view_zero:left": {"rmse": 0.001379, "relative_l2": 0.003588, "cosine_similarity": 0.999994},
+      "view_zero:right": {"rmse": 0.000657, "relative_l2": 0.001709, "cosine_similarity": 0.999999}
+    }
+  },
+  "EXP_013_p07_batched_best_of_k": {
+    "num_candidates": 4,
+    "denoise_steps": 10,
+    "serial_4x_full_ms": 412.45,
+    "p07_batched_kv_4x_ms": 73.88,
+    "measured_cpu_speedup": 5.58,
+    "batched_vs_serial_max_abs_diff": 2.4e-07,
+    "medoid_scores": [0.3679, 0.3587, 0.4138, 0.3679],
+    "theoretical_5b_trunk_reduction_vs_b0_bestof4": 72.0
+  },
+  "EXP_014_step0_trunk_grad_calibration": {
+    "mode": "target_aux_to_action_ratio",
+    "num_batches": 4,
+    "mean_action_trunk_grad_norm": 0.07734,
+    "mean_aux_trunk_grad_norm": 0.34613,
+    "observed_aux_to_action_ratio": 4.4756,
+    "current_loss_scale": 1.0,
+    "multiplier": 0.05586,
+    "recommended_loss_scale": 0.05586
+  }
+}

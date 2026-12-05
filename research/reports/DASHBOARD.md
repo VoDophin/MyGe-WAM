@@ -1,13 +1,13 @@
 # MyGe-WAM Unified Experiment & Research Dashboard
 
-> Generated: `2026-12-03 06:44:25 UTC` (auto-compiled from live repository state — zero fabricated metrics).
+> Generated: `2026-12-03 15:56:36 UTC` (auto-compiled from live repository state — zero fabricated metrics).
 
 ## 1. Engineering & Verification Progress (`LEDGER.md`)
 
 | Metric | Value |
 |---|---|
-| Total Atomic Tasks | **76** |
-| `DONE` | **73** (96.1% overall / **100.0%** of non-GPU tasks) |
+| Total Atomic Tasks | **80** |
+| `DONE` | **77** (96.2% overall / **100.0%** of non-GPU tasks) |
 | `READY` / `IN_PROGRESS` | 0 (None) |
 | `NEEDS_GPU` (Code Ready, Awaiting GPU) | **3** (G1-2, G1-3, G2-1) |
 | `BLOCKED` | 0 |

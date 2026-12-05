@@ -1,0 +1,121 @@
+{
+  "run_date": "2026-12-04T00:14:27+09:00",
+  "host": "lyouyou (server-AS-4125GS-TNRT, 8x NVIDIA GeForce RTX 5090 32GB)",
+  "gpu_used": "GPU 5 (single idle GPU)",
+  "pytest_suite": {
+    "passed": 262,
+    "failed": 0,
+    "duration_sec": 713.29
+  },
+  "cuda_benchmarks": {
+    "hardware": {
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "vram_gb": 31.36,
+      "cc": "12.0",
+      "dtype": "torch.bfloat16",
+      "torch": "2.8.0+cu128"
+    },
+    "GPU_EXP_001_mot_cuda": {
+      "B0_9f_10step": {
+        "mean_ms": 66.12,
+        "p50_ms": 66.06,
+        "hz": 15.12,
+        "peak_vram_mb": 831.1
+      },
+      "LV1_9f_aux_10step": {
+        "mean_ms": 84.27,
+        "p50_ms": 84.32,
+        "hz": 11.87,
+        "peak_vram_mb": 854.2
+      },
+      "GeMo_FastInfer_10step": {
+        "mean_ms": 59.1,
+        "p50_ms": 59.1,
+        "hz": 16.92,
+        "peak_vram_mb": 808.8
+      },
+      "GeMo_P07_KVPrefill_10step": {
+        "mean_ms": 28.57,
+        "p50_ms": 28.59,
+        "hz": 35.0,
+        "peak_vram_mb": 867.4
+      },
+      "speedup_gemo_vs_b0": 1.12,
+      "speedup_p07_kv_vs_b0": 2.31,
+      "speedup_p07_kv_vs_gemo": 2.07,
+      "p07_max_abs_diff": 0.0
+    },
+    "GPU_EXP_002_flamingo_cuda": {
+      "zero_token_softmax_dilution_l2": 8.303337,
+      "flamingo_mot_step0_delta_l2": 0.0,
+      "flamingo_mot_step0_grad_abs": 0.000627
+    },
+    "GPU_EXP_003_wan_rope_cuda": {
+      "wan_rope_1d": {
+        "mse_step0": 1.0327,
+        "mse_step59": 0.9842,
+        "cos_step59": 0.1537
+      },
+      "wan_rope_spatial_3d": {
+        "mse_step0": 1.0364,
+        "mse_step59": 0.4375,
+        "cos_step59": 0.8043
+      }
+    }
+  },
+  "wu7_experiments": {
+    "EXP_015a_deploy_batched_bestof4": {
+      "serial_bestof4_ms": 388.13,
+      "batched_kv_bestof4_ms": 81.56,
+      "measured_speedup": 4.76,
+      "best_idx_match": true,
+      "selected_action_max_abs_diff": 0.00371672
+    },
+    "EXP_015b_outlier_rejection_200trials": {
+      "outlier_shift_1.0": {
+        "trials": 200,
+        "random_baseline_non_outlier_pct": 75.0,
+        "medoid_non_outlier_pct": 99.5,
+        "random_mean_l2_err": 1.2942,
+        "medoid_mean_l2_err": 1.1391,
+        "l2_err_reduction_pct": 11.98
+      },
+      "outlier_shift_2.0": {
+        "trials": 200,
+        "random_baseline_non_outlier_pct": 75.0,
+        "medoid_non_outlier_pct": 100.0,
+        "random_mean_l2_err": 1.4752,
+        "medoid_mean_l2_err": 1.1348,
+        "l2_err_reduction_pct": 23.08
+      },
+      "outlier_shift_4.0": {
+        "trials": 200,
+        "random_baseline_non_outlier_pct": 75.0,
+        "medoid_non_outlier_pct": 100.0,
+        "random_mean_l2_err": 1.8788,
+        "medoid_mean_l2_err": 1.1365,
+        "l2_err_reduction_pct": 39.51
+      }
+    },
+    "EXP_016_async_schedules_kv_prefill": {
+      "sync": {
+        "full_ms": 90.63,
+        "kv_prefill_ms": 63.32,
+        "measured_speedup": 1.43,
+        "max_abs_diff": 0.0
+      },
+      "async_video_lead_a2_off02": {
+        "full_ms": 92.16,
+        "kv_prefill_ms": 52.37,
+        "measured_speedup": 1.76,
+        "max_abs_diff": 0.0
+      },
+      "async_action_lead_a2_off02": {
+        "full_ms": 91.0,
+        "kv_prefill_ms": 64.06,
+        "measured_speedup": 1.42,
+        "max_abs_diff": 0.0
+      }
+    }
+  }
+}

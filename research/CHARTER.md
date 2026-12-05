@@ -16,8 +16,27 @@ All autonomous runs **MUST** obey the four-tier constraint hierarchy below (`L0 
 
 ## L0 — Hard Safety & Security Redlines (绝对红线)
 
-1. **No unauthorized lab server access**: Do NOT SSH into, probe, or execute jobs on lab GPU servers (`pro6000`, `5880`, `5090`, `a800`) until the human explicitly grants authorization in `research/HANDOFF.md`.
-2. **No secret leakage**: Never commit API keys, tokens, `.env`, SSH keys, SwanLab/W&B keys, or local credentials. Always verify `git status` and staged diffs before committing.
+1. **Authorized GPU host boundary**: Only access GPU servers explicitly authorized by the human in `research/HANDOFF.md` or live chat (authorized as of 2026-12-03 23:44: `Host lyouyou` / `liujiarui@172.30.1.244`). All other lab hosts remain off-limits unless explicitly authorized.
+2. **STRICT `/data`-ONLY STORAGE REDLINE ON EVERY GPU HOST (绝对红线，严禁越界！)**:
+   - On **ANY** GPU host provided by the user (including `lyouyou` / `172.30.1.244`), you MAY use its GPUs, **BUT YOU MUST NEVER WRITE ANY FILE TO `/`, `/tmp`, OR `$HOME` (`/home/<user>`)!**
+   - **EVERY** file, checkout, dataset, checkpoint, log, tarball, venv, and cache MUST live strictly under `/data/` (e.g., `/data/liujiarui/myge_wam/...`).
+   - Every remote shell command/script MUST export ALL cache/temp environment variables into `/data/...` BEFORE running Python/pip/torch/HF/wandb:
+     ```bash
+     export DATA_WORK=/data/liujiarui/myge_wam
+     export TMPDIR=$DATA_WORK/tmp TEMP=$DATA_WORK/tmp TMP=$DATA_WORK/tmp
+     export HF_HOME=$DATA_WORK/cache/hf HUGGINGFACE_HUB_CACHE=$DATA_WORK/cache/hf/hub
+     export TORCH_HOME=$DATA_WORK/cache/torch PIP_CACHE_DIR=$DATA_WORK/cache/pip
+     export XDG_CACHE_HOME=$DATA_WORK/cache/xdg TRITON_CACHE_DIR=$DATA_WORK/cache/triton
+     export TORCHINDUCTOR_CACHE_DIR=$DATA_WORK/cache/inductor WANDB_DIR=$DATA_WORK/cache/wandb
+     export WANDB_CACHE_DIR=$DATA_WORK/cache/wandb PYTHONPYCACHEPREFIX=$DATA_WORK/cache/pycache
+     ```
+   - Never run `scp ... :/tmp/...`, never write to `~/.cache` or `~/...`, and never untar/install anything outside `/data/`.
+   - **Local Windows Host Large-Dataset Rule**: On the local Windows machine, ALL large datasets MUST be placed strictly under external drive `E:\Data` (never C:\ or D:\ workspace).
+3. **NEVER KILL OTHER USERS' PROCESSES & IDLE-GPU-ONLY RULE (绝对红线，严禁越界！)**:
+   - **NEVER** run `kill`, `pkill`, `killall`, or `fuser -k` on ANY process started by another user (nor any pre-existing process of `liujiarui` not spawned by our own `/data/liujiarui/myge_wam/` job)!
+   - Every background server/job spawned by us MUST record its exact PID inside `/data/liujiarui/myge_wam/pids/` and clean up ONLY its own recorded PIDs.
+   - Always check `nvidia-smi` (`--query-compute-apps` + `memory.used`) before launching and strictly bind `CUDA_VISIBLE_DEVICES` to genuinely **idle GPUs (0 running processes, < 500 MiB used)** — **hard cap: at most 4 idle GPUs simultaneously** when idle GPUs are unoccupied, never preempt or crowd GPUs used by others.
+4. **No secret leakage**: Never commit API keys, tokens, `.env`, SSH keys, SwanLab/W&B keys, or local credentials. Always verify `git status` and staged diffs before committing.
 3. **No destructive Git operations**: Never `git push --force`, never rewrite `main` history, never delete user files outside the agent's own working scope (e.g., keep untracked personal notes like `结论.md` untouched and excluded from commits).
 4. **No fabricated results**: Never invent benchmark numbers, training curves, or test passes. Every claimed test pass or metric must come from an actual command execution logged in `research/logs/`.
 5. **No bypassing access controls or sandbox rules**: Use only sanctioned tools and explicitly authorized paths.
@@ -56,9 +75,9 @@ All autonomous runs **MUST** obey the four-tier constraint hierarchy below (`L0 
 
 ---
 
-## L3 — Nighttime Wave Execution & 45-Minute Work Unit Protocol (45 分钟标准工作单位与满额续航协议)
+## L3 — Continuous 45-Minute Work Unit Protocol (全天 45 分钟标准工作单位续航协议)
 
-Because remaining API quota cannot be programmatically queried while wall-clock time IS directly observable, every scheduled wave (anchors: **01:30** and **06:30** local time) MUST execute in **45-minute Work Units** to maximize quota utilization safely:
+Per human directive (2026-12-03 19:16): **no nighttime-only cron schedule required — operate continuously all day in 45-minute Work Units** whenever triggered or continuing:
 
 1. **Boot & Clock Anchor (< 2 min)**:
    - Record start wall-clock time `T_start` (via system timestamp / Python `datetime.now()`).

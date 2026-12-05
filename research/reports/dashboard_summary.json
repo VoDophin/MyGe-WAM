@@ -1,0 +1,641 @@
+{
+  "generated_at_utc": "2026-12-03 15:56:36 UTC",
+  "ledger": {
+    "total_tasks": 80,
+    "counts": {
+      "DONE": 77,
+      "IN_PROGRESS": 0,
+      "READY": 0,
+      "NEEDS_GPU": 3,
+      "BLOCKED": 0
+    },
+    "completion_pct": 96.2,
+    "local_ready_completion_pct": 100.0,
+    "gpu_pending": [
+      "G1-2",
+      "G1-3",
+      "G2-1"
+    ],
+    "ready_or_active": [],
+    "items": [
+      {
+        "id": "W0-1",
+        "track": "OS",
+        "task": "Build Autonomous Research OS (`CHARTER`, `ROADMAP`, `LEDGER`, `CONTEXT`, `HANDOFF`, `LITERATURE`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-2",
+        "track": "P0 Fix",
+        "task": "Fix `lv1` (`lambda_video=1.0 + aux`) 1-frame contraction bug + `train.sh` (`sampled`\u2192`inherit`) + `run_depth_group.sh` + `run_flow_group.sh` (`both`) + `wandb.run_name`",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-3",
+        "track": "P0 Fix",
+        "task": "Fix DINO arm: 4-layer tap parity (`[3,6,9,12]->[14,19,24,29]`), `normalize_targets=true` LayerNorm, all-layer VICReg, `pred_std_min` + `ln_collapse_ratio`, explicit `inference_noise_mode` across all 3 YAMLs",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-4",
+        "track": "Track A",
+        "task": "Build RoboTwin 2.0 paired diagnostic & capability-taxonomy analyzer (exact McNemar, Wilson CI, OOD retention) + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-5",
+        "track": "Track A",
+        "task": "Build step-0 trunk gradient-norm `loss_scale` calibrator",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-6",
+        "track": "Research",
+        "task": "Author Proposals P01 (Diagnostic Matrix & Causal Probing), P02 (View-Decoupled + 3D RoPE), P03 (GeMo-WAM Unified Geometry+Motion)",
+        "status": "DONE"
+      },
+      {
+        "id": "W0-7",
+        "track": "Infra",
+        "task": "Register nightly 23:00 & 04:00 daemon crons (`schedule`) + create one-click Git init/push script for `https://github.com/VoDophin/MyGe-WAM` (host currently missing `git.exe`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W1-1",
+        "track": "Track A",
+        "task": "Implement **P01 Causal Probing Tool** (`aux_probe.py` + `scripts/probe_aux_reliance.py`): per-layer ActionDiT\u2192Aux attention mass logger + HeadLight head entropy + test-time `zero`/`shuffle`/`view_zero` intervention hook + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W1-2",
+        "track": "Track B",
+        "task": "Implement **P02 Component 1 (`multiview_canvas.py`)**: L-canvas 3-camera splitter (`head` 256\u00d7320, `left`/`right` 128\u00d7160) & row-major 480-slot reassembler + per-view flow motion weighting + opt-in wiring in DA3/DINOv3/Flow ports + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W2-1",
+        "track": "Track B",
+        "task": "Implement **P02 Component 2 (3D Spatial Query RoPE)**: Wan-native factorized 3D complex RoPE `(t=1, h, w)` (`rope_mode=\"spatial_3d\"`) + opt-in wiring in `action_tokens.py` & all aux specs + spatial-locality unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W2-2",
+        "track": "Track B",
+        "task": "Prototype **P03 (`gemo_group.py`)**: Shared-480-slot multi-head Geometry (DA3) + Motion (CoTracker3) auxiliary stream + EMA balancer + `lv1` train / `eval()` fast 1-frame inference + `gemo_group.yaml` + `run_gemo_group.sh` + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W2-3",
+        "track": "Infra",
+        "task": "Build Cloud/GPU turnkey Gate-1 verification & auto-shutdown runner (`scripts/cloud_gate1_runner.sh`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W3-1",
+        "track": "Track A/B",
+        "task": "Create Dev-10 stratified taxonomy JSON, `experiment_registry.csv`, and Proposal P04 (`Test-Time Aux Verifier`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W3-2",
+        "track": "Track B",
+        "task": "Implement **P04 Test-Time Aux Verifier (`aux_verifier.py`)**: cross-layer consistency + kinematic flow-action consistency Best-of-N selector + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W3-3",
+        "track": "Track A",
+        "task": "Implement **Stage 0 E0.1 Result Harvester (`scripts/harvest_robotwin_results.py`)**: multi-tag RoboTwin `eval_result/` merger, seed-coverage auditor, and canonical `episodes.csv` exporter + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W4-1",
+        "track": "Track B",
+        "task": "Prototype **E3.3 Pseudo-3D Scene Flow Target Builder** (`scene_flow_3d.py`): lift CoTracker3 2D tracks + DA3 metric depth into scale-invariant `(\u0394x, \u0394y, \u0394log_z)` 3D motion targets + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W4-2",
+        "track": "Track A",
+        "task": "Build **Zero-Dependency SVG Paper Figure Generator** (`scripts/plot_repr_diagnostics.py`: Fig 1 6-axis radar + Fig 2 layer-wise attention SVG) + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W4-3",
+        "track": "Track B",
+        "task": "Implement **Scheduled Video-Prior Annealing** (`video_prior_schedule.py`: `lambda_video: 1.0 -> 0.2` cosine/linear decay) + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W4-4",
+        "track": "Infra",
+        "task": "Build **Action-Only (`A0`) Clean Launcher** (`scripts/run_action_only.sh`) + Stage 1/3 controlled matrix manifest (`research/stage1_matrix.yaml`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W5-1",
+        "track": "Track B",
+        "task": "Wire `video_prior_schedule` opt-in hook into `openwam_trainer.py` (`training.lambda_video_schedule`) + standalone `scripts/eval_best_of_k.py` Best-of-K verifier CLI",
+        "status": "DONE"
+      },
+      {
+        "id": "W5-2",
+        "track": "Track A",
+        "task": "Build **Failure Taxonomy Annotator & Stacked-SVG Generator** (`scripts/failure_taxonomy_summary.py`) matching Paper Fig 3 + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W5-3",
+        "track": "Research",
+        "task": "Audit `openwam/model/video_backbone/encoder/vjepa21.py` (confirming O(30) LayerNorm convergence with our P0 DINO fix!) & author **Proposal P05 (Implicit V-JEPA 2.1 vs Explicit GeMo-WAM)**",
+        "status": "DONE"
+      },
+      {
+        "id": "W6-1",
+        "track": "Track B (P05)",
+        "task": "Implement **V-JEPA 2.1 Auxiliary-Stream Distillation Plugin** (`vjepa_group.py` + `vjepa_group.yaml` + `tests/test_vjepa_group.py`): preserves Wan2.2-5B weights while distilling 24\u00d720 O(30)\u2192O(1) LayerNormed V-JEPA latents",
+        "status": "DONE"
+      },
+      {
+        "id": "W6-2",
+        "track": "Track B (P03+)",
+        "task": "Implement **Zero-Init & Adaptive Representation Gating** (`repr_gate.py`: `scalar`, `per_view` 320/80/80, `context_adaptive` MLP; zero step-0 shock with full `d(tanh(0))/dx=1` grad flow) + tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W6-3",
+        "track": "Track A (Ops)",
+        "task": "Implement **Stage-1 Kill-Criteria Watchdog** (`scripts/stage1_watchdog.py`: automated GO/WARN/KILL exit-code-2 check for DINO collapse, flow zero-baseline, action regression, NaN/Inf) + tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W6-4",
+        "track": "Track A (Stage 4)",
+        "task": "Upgrade `multiview_canvas.py` with cross-embodiment **`active_views`** (`head, left` = 400 active / 80 black-tile masked for LIBERO-Plus) + compatibility tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W6-5",
+        "track": "Paper",
+        "task": "Implement **LaTeX `booktabs` Table Exporter** (`scripts/export_latex_tables.py` with auto-bold & McNemar significance stars) + author **`research/PAPER_OUTLINE.md`**",
+        "status": "DONE"
+      },
+      {
+        "id": "W7-1",
+        "track": "Track B",
+        "task": "Wire opt-in `aux_gate_mode` (`repr_gate.py`) into `DepthGroupStream` / `GeMoGroupStream` + wire `vjepa_group` (`lambda_vjepa`) into `joint_self_attn.py`, `base.py`, `openwam_trainer.py`, `training_utils.py`, `train.yaml` (preserving `R1`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W7-2",
+        "track": "Infra",
+        "task": "Build **Google Colab GPU Turnkey Notebook** (`myge_wam_gate1_colab.ipynb`) + `gcloud`-compliant GPU Spot launch playbook (`scripts/gcp_gpu_spot_plan.md`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W7-3",
+        "track": "Audit",
+        "task": "Deep deploy & multi-GPU audit: caught & fixed 4 real bugs (`base.py` `set_dtype_device` missing `gemo/vjepa`, broken `openwam.model.schedules` import in probe/verifier CLIs, `log_step` missing `gemo/vjepa` W&B metrics, 5-arm parity) + regression tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W7-4",
+        "track": "Research",
+        "task": "Literature v2 synthesis (V-JEPA 2/2.1, DA3, PointWorld, 3DFlowAction, Fast/Faster-WAM, MG-Select/CoVer-VLA/SDN) + paper-ready **`research/references.bib`** & Related-Work draft",
+        "status": "DONE"
+      },
+      {
+        "id": "W8-1",
+        "track": "Audit",
+        "task": "Pixel-exact audit of `openwam/dataloader/transforms/multiview.py` (`assemble_multiview_layout`: `top_h=256`, `half_w=160`) confirming 100% alignment with `multiview_canvas.py` & `aux_probe.py`",
+        "status": "DONE"
+      },
+      {
+        "id": "W8-2",
+        "track": "Ops",
+        "task": "Build unified 5-arm startup banner (`aux_selfcheck.py`) and wire into `openwam_trainer.py`",
+        "status": "DONE"
+      },
+      {
+        "id": "W8-3",
+        "track": "Track A (E0.2)",
+        "task": "Build safe zero-retrain `inference_noise_mode` patcher (`scripts/patch_ckpt_inference_noise.py`) with auto-backup, YAML 1.1 `\"off\"` quoting, `--dry-run`, and `--restore`",
+        "status": "DONE"
+      },
+      {
+        "id": "W8-4",
+        "track": "QA / Paper",
+        "task": "Build full Paper Figure/Table E2E smoke test (`tests/test_paper_pipeline_e2e.py`: harvest \u2192 analyze \u2192 Fig 1/2/3 SVG \u2192 LaTeX Table 1 \u2192 E0.2 patch/restore roundtrip)",
+        "status": "DONE"
+      },
+      {
+        "id": "G1-2-cpu",
+        "track": "Cloud CPU",
+        "task": "Re-run expanded 26-file PyTorch suite on `myge-wam-gate1-cpu` covering `W6\u2013W8` (`vjepa_group`, `repr_gate`, `test_deploy_aux_audit`, `test_paper_pipeline_e2e`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W9-1",
+        "track": "Track B (E3.3)",
+        "task": "Integrate opt-in `use_pseudo_3d_flow` (`3K` channels `(dx, dy, dlog_z)`) into `GeMoGroupSpec`",
+        "status": "DONE"
+      },
+      {
+        "id": "W9-2",
+        "track": "Gate 3 (PR)",
+        "task": "Build upstream PR hygiene, slice-classification & secret-leak auditor (`scripts/check_upstream_pr_hygiene.py`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W9-3",
+        "track": "Paper",
+        "task": "Write publication-ready LaTeX/Markdown draft of Abstract, \u00a71 Intro, \u00a73 Method & Math (`research/PAPER_DRAFT_SECTIONS.md`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-1",
+        "track": "Bug Fix",
+        "task": "Fix B0\u2192Aux `finetune_ckpt_path` warm-start crash (`allow_missing_aux_stream=True` on finetune only; deploy stays strictly `False`!)",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-2",
+        "track": "QA",
+        "task": "Add & cloud-verify B0\u2192GeMo warm-start + `use_gradient_checkpointing=True` (`lv1` + `spatial_3d` RoPE + `aux_gate`) regression tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-3",
+        "track": "Track B (P06)",
+        "task": "Prototype Multi-Horizon Keyframe 3D Geometry + inter-keyframe delta loss (`temporal_geometry.py` + `P06_multi_horizon_3d_dynamics.md`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-4",
+        "track": "Track A (Stage 0)",
+        "task": "Build Stage-0 automated sweep pipeline (`scripts/run_stage0_eval_sweep.sh` + `research/dev10_tasks.txt`: noise sweep + OOD + auto harvest/plot)",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-5",
+        "track": "Track B (E3.3)",
+        "task": "Wire `use_pseudo_3d_flow=True` (`scene_flow_3d_loss`) into `gemo_group_combined_loss` + cloud-verify 12-ch `(dx, dy, dlog_z)` backprop",
+        "status": "DONE"
+      },
+      {
+        "id": "W10-6",
+        "track": "Paper",
+        "task": "Complete \u00a72 Related Work, \u00a74 Experimental Setup, \u00a75 Ablation Skeleton & NeurIPS/CoRL Reproducibility Checklist in `PAPER_DRAFT_SECTIONS.md`",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-1",
+        "track": "Track A/B",
+        "task": "Audit `openwam/deploy/policy.py` & build `scripts/benchmark_inference_latency.py` (p50/p90 latency ms/chunk, peak VRAM, token-budget comparison B0 vs GeMo-FastInfer)",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-2",
+        "track": "QA",
+        "task": "Add full unit tests for P06 `temporal_geometry.py` + latency benchmark pure-math tests (`tests/test_temporal_geometry_and_latency.py`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-3",
+        "track": "Paper",
+        "task": "Build compilable LaTeX paper skeleton (`research/paper/main.tex` integrating `references.bib`, `table1_main.tex`, Fig 1\u20133, Limitations & Appendix)",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-4",
+        "track": "Audit",
+        "task": "Deep Audit #8: `openwam/deploy/server.py`, `engine.py`, `dit_cache.py`, `benchmarks/libero-plus/`, and `joint_self_attn.py` \u2014 caught & fixed aux-stream MoT `torch.compile` wasted setup + 500\u00d7/episode warning spam",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-5",
+        "track": "Stage 4 / Ops",
+        "task": "Build Stage-4 LIBERO-Plus eval sweep runner (`scripts/run_stage4_libero_plus_eval.sh`) & unified experiment status dashboard (`scripts/build_experiment_dashboard.py`) + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-6",
+        "track": "Track B / Cloud",
+        "task": "Wire opt-in P06 temporal-geometry (`temporal_keyframe_indices`) into `gemo_group.py`, add `scripts/run_vjepa_group.sh` launcher parity, and run expanded Cloud PyTorch gate on `myge-wam-gate1-cpu` (+ recheck GCP GPU quota; stop VM)",
+        "status": "DONE"
+      },
+      {
+        "id": "W11-7",
+        "track": "Stage 4 / Paper",
+        "task": "Build Stage-4 LIBERO-Plus 7-perturbation analyzer & Paper Table 3 LaTeX exporter (`scripts/analyze_libero_plus_repr.py` + tests), refresh `DASHBOARD.md`, and log `WU-2`",
+        "status": "DONE"
+      },
+      {
+        "id": "W12-1",
+        "track": "Track B",
+        "task": "Wire E3.3 pseudo-3D scene flow (`use_pseudo_3d_flow`) & P06 multi-keyframe 3D geometry (`temporal_keyframe_indices`) end-to-end into `joint_self_attn.py` (`_gemo_group_targets` & `_gemo_group_loss_terms`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W12-2",
+        "track": "Track B (P07)",
+        "task": "Discover & implement **P07 Causal Observation-Conditioned Aux (`aux_sees_action`) + Exact 1-Pass Aux-KV Prefill** (`AuxKVCache`, `prefill_video_aux_kv`, `run_action_with_cached_kv`) across `mask_modes.py`, `mot_driver.py`, `joint_self_attn.py`, all 5 aux specs + exact `<1e-5` equivalence test (`250/250 PASS` on Cloud PyTorch!)",
+        "status": "DONE"
+      },
+      {
+        "id": "W12-3",
+        "track": "Infra",
+        "task": "Install official `MinGit 2.56.1` (`C:\\Users\\26948\\AppData\\Local\\Programs\\MinGit\\cmd`) with zero admin UAC & add to Windows User PATH",
+        "status": "DONE"
+      },
+      {
+        "id": "W12-4",
+        "track": "Empirical",
+        "task": "Run controlled PyTorch mechanism micro-experiments (`M1` zero-init gate shock, `M2` 3D vs 1D RoPE, `M3` DINO O(30) collapse fix, `M4` P07 KV-prefill exactness & wall-clock speedup) on `myge-wam-gate1-cpu`",
+        "status": "DONE"
+      },
+      {
+        "id": "W12-5",
+        "track": "Knowledge",
+        "task": "Author 3 first-principles Technical Knowledge Deep-Dives (`research/KNOWLEDGE_NOTES/01..03.md` + `README.md`) with exact math, code links & real empirical curves",
+        "status": "DONE"
+      },
+      {
+        "id": "W13-1",
+        "track": "Lab Log",
+        "task": "Create formal chronological Experiment Lab Notebook (`research/EXPERIMENT_LOG.md`) recording every real executed run (`EXP-000`..`EXP-007`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W13-2",
+        "track": "Track B",
+        "task": "Design & implement **Flamingo-MoT Exact Zero-Shock Residual Gate** (`action_aux_residual_gate=True`) solving EXP-001 Softmax-denominator dilution across `mot_driver.py`, `joint_self_attn.py` & all 5 aux specs",
+        "status": "DONE"
+      },
+      {
+        "id": "W13-3",
+        "track": "Deploy / P07",
+        "task": "Wire P07 `AuxKVCache` exact 1-pass prefill into `BaseWAMArchitecture.generate(..., use_aux_kv_prefill=True)` + verify exactness with Flamingo gate",
+        "status": "DONE"
+      },
+      {
+        "id": "W13-4",
+        "track": "Empirical",
+        "task": "Run `EXP-005` (Flamingo zero-shock), `EXP-006` (real Wan `precompute_freqs_cis_3d` + `rope_apply`), `EXP-007` (`generate()` KV-prefill) on `myge-wam-gate1-cpu` + stop VM",
+        "status": "DONE"
+      },
+      {
+        "id": "W13-5",
+        "track": "Knowledge",
+        "task": "Author Technical Knowledge Notes #04 (Grad Ckpt, Flamingo-MoT, Deploy Engine) & #05 (Single-Variable Exp Design, McNemar, Watchdog)",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-1",
+        "track": "Deploy / P07",
+        "task": "Wire `optimization.aux_kv_prefill` & CLI `--aux-kv-prefill` into `configs/deploy.yaml`, `openwam/deploy/engine.py` (`JointInferenceEngine`) & `server.py`",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-2",
+        "track": "Track B (P08)",
+        "task": "Design & implement **P08 Layer-Selective Aux Injection (`aux_injection_start_layer`)** across `mot_driver.py` (joint loop + KV cache) & all 5 aux specs",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-3",
+        "track": "Stage 4 / Audit",
+        "task": "Wire LIBERO-Plus `active_views` black-tile teacher skipping into `DA3TeacherPort`, `FlowTeacherPort`, `Dinov3TeacherPort`",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-4",
+        "track": "Empirical",
+        "task": "Run `EXP-008` (P08 sweep), `EXP-009` (LIBERO skip), `EXP-010` (real pretrained `timm` DINOv2), `EXP-011` (real Wan 3D vs 1D RoPE **4.38\u00d7 cosine proof!**) & `254/254` PyTorch tests on cloud CPU + stop VM",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-5",
+        "track": "Knowledge",
+        "task": "Author Technical Knowledge Note #06 (Deep-dive into DA3, CoTracker3, DINOv3 & V-JEPA 2.1 frozen vision teachers)",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-6",
+        "track": "Train Infra",
+        "task": "Upgrade `optimizer_groups.py` + `openwam_trainer.py` + `configs/train.yaml` with `aux_lr` differential LR & `aux_gate_zero_wd=True` (exempts 1D zero-init Flamingo/`repr_gate` scalars from AdamW weight decay, preserving `R1`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-7",
+        "track": "Telemetry",
+        "task": "Wire live shallow/deep Flamingo-MoT & per-view `repr_gate` telemetry (`collect_aux_gate_telemetry`) into `aux_selfcheck.py` & `openwam_trainer.py:log_step` + unit tests",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-8",
+        "track": "Knowledge",
+        "task": "Author Technical Knowledge Note #07 (Optimizer Groups, Differential LR, Zero-WD Gates & Warm-Start Dynamics) & refresh Colab bundle",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-9",
+        "track": "Train Infra",
+        "task": "Add `GeMoLossBalancer.state_dict()` / `load_state_dict()` resume continuity + `unwrap_model` DDP safety in `openwam_trainer.py:log_step`",
+        "status": "DONE"
+      },
+      {
+        "id": "W14-10",
+        "track": "Knowledge",
+        "task": "Author Technical Knowledge Note #08 (End-to-End Tensor-Shape Code Walkthrough & GPU Troubleshooting FAQ)",
+        "status": "DONE"
+      },
+      {
+        "id": "W15-1",
+        "track": "Audit / Fix",
+        "task": "Fix 3 real bugs in `calibrate_aux_loss_scale.py` (`noisy_actions=None` crash + `gemo/vjepa` support), `probe_aux_reliance.py` (`fast_eval` future=0) & `aux_probe.py` (P07 rectangular KV support)",
+        "status": "DONE"
+      },
+      {
+        "id": "W15-2",
+        "track": "Track B (P07+)",
+        "task": "Implement **P07 Batched Best-of-K Zero-Copy KV Broadcast** (`k_v.expand(K,-1,-1)`) + robust median-medoid outlier rejection (`score_action_medoid_consistency_pure`)",
+        "status": "DONE"
+      },
+      {
+        "id": "W15-3",
+        "track": "Empirical",
+        "task": "Run `EXP-012` (Causal Probe), `EXP-013` (Batched Best-of-4), `EXP-014` (Step-0 Grad Calibration) & **`260/260` PyTorch tests** on cloud CPU + stop VM",
+        "status": "DONE"
+      },
+      {
+        "id": "W15-4",
+        "track": "Knowledge",
+        "task": "Author Technical Knowledge Note #09 (Batched Best-of-K `72\u00d7` Speedup, Causal Probing & Exact Step-0 Gradient Calibration)",
+        "status": "DONE"
+      },
+      {
+        "id": "G1-1",
+        "track": "Cloud CPU",
+        "task": "Run full `pytest tests/` (2228 tests + all new P0/P01/P02/P03/P04 PyTorch tests) on GCP Spot VM `myge-wam-gate1-cpu`",
+        "status": "DONE"
+      },
+      {
+        "id": "G1-2",
+        "track": "GPU",
+        "task": "Zero-retrain `inference_noise_mode \u2208 {step, fixed, off}` + `demo_randomized` OOD eval on existing `B0 / LV0 / flow / dino` ckpts",
+        "status": "NEEDS_GPU"
+      },
+      {
+        "id": "G1-3",
+        "track": "GPU",
+        "task": "Run step-0 `calibrate_aux_loss_scale.py` on Depth / Flow / DINO to freeze calibrated `loss_scale` constants",
+        "status": "NEEDS_GPU"
+      },
+      {
+        "id": "G2-1",
+        "track": "GPU",
+        "task": "Train controlled 30k matrix (`A0`, `LV0`, `Flow0`, `DINO0-fixed`, `LV1-Depth`) & `GeMo-WAM` prototype",
+        "status": "NEEDS_GPU"
+      }
+    ]
+  },
+  "registry": {
+    "total_runs": 4,
+    "by_stage": {
+      "HIST": 4
+    },
+    "b0_clean_sr_pct": 88.9,
+    "best_overall_run": "HIST-B0-baseline-both-s30k-seed42",
+    "best_overall_clean_sr_pct": 88.9,
+    "best_aux_run": "HIST-LV0-depth-both-s20k-seed42",
+    "best_aux_clean_sr_pct": 78.6,
+    "best_aux_delta_vs_b0_pp": -10.3
+  },
+  "registry_rows": [
+    {
+      "run_id": "HIST-B0-baseline-both-s30k-seed42",
+      "stage": "HIST",
+      "arm": "B0",
+      "steps": "30000",
+      "lambda_video": 1.0,
+      "lambda_aux": 0.0,
+      "inference_noise_mode": "none",
+      "clean_sr_pct": 88.9,
+      "ood_sr_pct": null,
+      "ood_retention": null,
+      "latency_ms": null,
+      "mcnemar_p_vs_b0": null,
+      "notes": "Historical baseline (verify 14k vs 30k ckpt discrepancy in PROJECT_OVERVIEW.md)"
+    },
+    {
+      "run_id": "HIST-LV0-depth-both-s20k-seed42",
+      "stage": "HIST",
+      "arm": "LV0",
+      "steps": "20000",
+      "lambda_video": 0.0,
+      "lambda_aux": 0.1,
+      "inference_noise_mode": "step",
+      "clean_sr_pct": 78.6,
+      "ood_sr_pct": null,
+      "ood_retention": null,
+      "latency_ms": null,
+      "mcnemar_p_vs_b0": null,
+      "notes": "Historical depth arm (stitched canvas, 1D RoPE, step noise)"
+    },
+    {
+      "run_id": "HIST-Flow-cotracker-s60k-seed42",
+      "stage": "HIST",
+      "arm": "flow",
+      "steps": "60000",
+      "lambda_video": 0.0,
+      "lambda_aux": 0.1,
+      "inference_noise_mode": "off",
+      "clean_sr_pct": 73.5,
+      "ood_sr_pct": null,
+      "ood_retention": null,
+      "latency_ms": null,
+      "mcnemar_p_vs_b0": null,
+      "notes": "Historical flow arm (verify clean_50 vs both variant)"
+    },
+    {
+      "run_id": "HIST-DINO-dinov3-both-s20k-seed42",
+      "stage": "HIST",
+      "arm": "dino",
+      "steps": "20000",
+      "lambda_video": 0.0,
+      "lambda_aux": 0.1,
+      "inference_noise_mode": "step",
+      "clean_sr_pct": 48.7,
+      "ood_sr_pct": null,
+      "ood_retention": null,
+      "latency_ms": null,
+      "mcnemar_p_vs_b0": null,
+      "notes": "Historical DINO arm (interrupted 20k/60k, 3-tap, unnormalized targets, cratio=0.05)"
+    }
+  ],
+  "paper_readiness": [
+    {
+      "item": "Paper LaTeX Skeleton (`main.tex`)",
+      "path": "research/paper/main.tex",
+      "ready": true
+    },
+    {
+      "item": "Paper Draft Sections (\u00a71\u2013\u00a75 + Checklist)",
+      "path": "research/PAPER_DRAFT_SECTIONS.md",
+      "ready": true
+    },
+    {
+      "item": "Verified BibTeX (`references.bib`)",
+      "path": "research/references.bib",
+      "ready": true
+    },
+    {
+      "item": "Table Exporter (`export_latex_tables.py`)",
+      "path": "scripts/export_latex_tables.py",
+      "ready": true
+    },
+    {
+      "item": "SVG Figure Generator (`plot_repr_diagnostics.py`)",
+      "path": "scripts/plot_repr_diagnostics.py",
+      "ready": true
+    },
+    {
+      "item": "Failure Taxonomy Plotter (`failure_taxonomy_summary.py`)",
+      "path": "scripts/failure_taxonomy_summary.py",
+      "ready": true
+    },
+    {
+      "item": "Causal Probe CLI (`probe_aux_reliance.py`)",
+      "path": "scripts/probe_aux_reliance.py",
+      "ready": true
+    },
+    {
+      "item": "Latency Benchmarker (`benchmark_inference_latency.py`)",
+      "path": "scripts/benchmark_inference_latency.py",
+      "ready": true
+    },
+    {
+      "item": "Stage 0 Automated Sweep (`run_stage0_eval_sweep.sh`)",
+      "path": "scripts/run_stage0_eval_sweep.sh",
+      "ready": true
+    },
+    {
+      "item": "Stage 1 Watchdog (`stage1_watchdog.py`)",
+      "path": "scripts/stage1_watchdog.py",
+      "ready": true
+    },
+    {
+      "item": "Stage 4 LIBERO-Plus Runner (`run_stage4_libero_plus_eval.sh`)",
+      "path": "scripts/run_stage4_libero_plus_eval.sh",
+      "ready": true
+    },
+    {
+      "item": "Colab Turnkey GPU Notebook",
+      "path": "research/notebooks/myge_wam_gate1_colab.ipynb",
+      "ready": true
+    }
+  ],
+  "paper_ready_count": 12,
+  "paper_total_count": 12
+}

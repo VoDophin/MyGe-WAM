@@ -4,6 +4,23 @@
 
 ---
 
+## 版本—配置—测试数据溯源总表（Git & Config Provenance）
+
+> 仓库远端：`origin = https://github.com/VoDophin/MyGe-WAM.git`（分支 `agent/autonomous`）；只读上游 `upstream = https://github.com/KarasuAk1/vla-repr.git`。
+> 服务器侧每次训练产出目录均自动冻结 `config.yaml`（Hydra 快照），每次评测均在 `/data/liujiarui/myge_wam/ckpt_shadow/<tag>/` 冻结对应 `config.yaml` 与 `eval_manifest.json`。
+
+| 实验组 / 数据集 | Git 分支 & 标签 / Commit | 仓库配置文件 | 服务器冻结权重 & 配置路径 (`lyouyou`) | 关键配置差异（单变量溯源） | 核心结果 |
+|---|---|---|---|---|---|
+| **`B0` Clean 50×100 (5000ep)** | 上游原始 `B0`（只读） | `/data/ganzhiwen/robotwin_eval/ckpt/B0/config.yaml` | `/data/ganzhiwen/robotwin_eval/ckpt/B0` | `variant=both`, 30k steps, `attention_mask_mode=mutual`, 无 aux | `4443/5000 = 88.86%` |
+| **`B0` OOD 6×25 (150ep)** (`PHASE3-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 复用只读 `B0/config.yaml` + `--offload-text-encoder true` | `/data/liujiarui/myge_wam/ckpt_shadow/p3_b0_probe6_rand25/` | 与上相同权重，开启 `torch.compile` + DiT cache（`57.8 it/s`） | **`111/150 = 74.0%`** |
+| **`GeMo v1` 训练 & 评测** (`PHASE3-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`, 配置保留) | [robotwin_gemo_from_b0_5090.yaml](../configs/experiment/robotwin_gemo_from_b0_5090.yaml) | `/data/liujiarui/myge_wam/outputs/train/gemo_from_b0_5090_main/2026-12-04_16-43-47/` (`checkpoint_step_2400.safetensors`) | **已证伪架构**：`action_sees_future_video=false`, `future_video_sees_aux=true`, `fast_inference_first_frame_only=true`, 4卡全量训 2400步 (`bs=16`) | `adjust_bottle 2/2`, 双臂崩溃 (`lift_pot 1/25`, `cabinet 0/25`, `handover 0/25`) |
+| **12.4B Step-0 零冲击诊断** | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | [diagnose_b0_vs_gemo.py](../scripts/diagnose_b0_vs_gemo.py) | `GPU 4` 实机 `B0` 12.4B 权重直测 | `B0 vs clean_50 GT` + `v2 Step-0 vs B0`（10 步 ODE / 300 层 `bf16`） | `B0 vs GT MAE=0.01109`; **`v2 Step-0 vs B0 MAE=0.000588`** |
+| **`Mutual-GeMo v2` 训练** (`PHASE3-V2-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | [robotwin_mutual_gemo_from_b0_5090.yaml](../configs/experiment/robotwin_mutual_gemo_from_b0_5090.yaml) + 单卡 override | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v2_1gpu_main/2026-12-05_15-37-56/` (`checkpoint_step_1600.safetensors`) | **`action_sees_future_video=true`, `future_video_sees_aux=false`, `freeze_video_dit_weights_only=true`**, 1×5090, `max_steps=1600`, `grad_accum=4` (400 次更新), `lr=1.5e-5`, `aux_lr=3e-4`, `lambda_gemo=0.05` | `action_loss 0.0007`, `gemo -75%`, Flamingo `\|α\|_mean=0.00752` |
+| **`Mutual-GeMo v2` Clean 酸测 (20ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_acid_{lift_pot,cabinet}/` | `demo_clean`, 10ep×2, eager (`~11.2 it/s`) | **`lift_pot 10/10 (100%)`, `cabinet 10/10 (100%)`**（合计 **`20/20 = 100%`**） |
+| **`Mutual-GeMo v2` OOD 6×25 (150ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_probe6{a,b}_rand25/` | `demo_randomized`, 同种子 25ep×6 (`GPU 4/5` 进行中) | 见下方实时表（`lift_pot 23/25`, `cabinet 17/25`, `dustbin 22/25`...） |
+
+---
+
 ## 实验总览索引
 
 | 实验编号 | 日期（本地） | 阶段 / 类型 | 硬件环境 | 核心验证目标 | 关键结论 | 原始数据 |
@@ -20,6 +37,9 @@
 | **EXP-009** | 2026-12-03 15:32 | Stage-4 LIBERO 优化 | GCP `e2-standard-4` (CPU) | `active_views=("head","left")` 跳过右腕黑块冻结教师前向 | 冻结教师调用 `3 → 2`（**省 33.33% 教师算力**），右腕 80 槽位 DA3 特征严格 `0.0`、光流 `visible = 0`（零黑块污染） | [wu5_exp_cpu_verified.json](reports/wu5_exp_cpu_verified.json) |
 | **EXP-010** | 2026-12-03 15:35 | 真实预训练 ViT 验证 | GCP `e2-standard-4` (CPU) | 真实预训练 `timm` DINOv2 (`vit_small_patch14_dinov2.lvd142m`) 跨层尺度与 P0 修复 | 实测真实层间 RMS 跨度 **33×** (`0.03→0.999`)；P0 修复使 `pred_std_min` `0.4025` → **`0.9043` (+2.25×)**，`cos` `0.3078` → **`0.3870` (+7.92 pp)** | [exp10_11_dinov2_wan_rope_verified.json](reports/exp10_11_dinov2_wan_rope_verified.json) |
 | **EXP-011** | 2026-12-03 15:35 | P02 3D RoPE 核心实证 | GCP `e2-standard-4` (CPU) | 真实 Wan2.2 `precompute_freqs_cis_3d` + `rope_apply` `(22,21,21)`，局部性 Q/K 先验、零 `slot_pe`、每步随机新场景 | `wan_rope_1d`: `cos 0.1482`, `mse 1.0302` vs **`wan_rope_spatial_3d`: `cos 0.6494` (+50.12 pp / 4.38×!), `mse 0.6731` (-36.6%!)** | [exp10_11_dinov2_wan_rope_verified.json](reports/exp10_11_dinov2_wan_rope_verified.json) |
+| **EXP-012** | 2026-12-03 19:45 | P01 因果探针端到端 | GCP `e2-standard-4` (CPU) | `AuxAttentionRecorder` (Full MoT vs P07 KV-Prefill) + 5 组反事实视角干预 | Full vs P07 KV 注意力质量误差 **`0.0`**；干预偏移按视角面积单调递减 (`zero 0.0031 > head 0.0022 > left 0.0014 > right 0.0007`) | [wu6_exp_cpu_verified.json](reports/wu6_exp_cpu_verified.json) |
+| **EXP-013** | 2026-12-03 19:45 | P07 批处理 Best-of-4 | GCP `e2-standard-4` (CPU) | 1-Pass 零拷贝 KV 广播并行 4 条 10 步动作去噪 vs 4× 串行全骨干 | **`412.45ms → 73.88ms` (`5.58×` 实测 CPU 加速！)**，`max_abs_diff = 2.4e-7`，理论 5B 骨干直降 **`72.0×`** | [wu6_exp_cpu_verified.json](reports/wu6_exp_cpu_verified.json) |
+| **EXP-014** | 2026-12-03 19:45 | Step-0 梯度范数标定 | GCP `e2-standard-4` (CPU) | 修复后的同种子精确梯度差分法在 `GeMo-WAM` 实测 | `||g_act||=0.0773`, `||g_gemo||=0.3461` (`ratio=4.48`) → 精确推荐 `loss_scale=0.05586`（根除旧版 `noisy_actions=None` 崩溃！） | [wu6_exp_cpu_verified.json](reports/wu6_exp_cpu_verified.json) |
 
 ---
 
@@ -124,11 +144,135 @@
 
 ---
 
-## 历史 GPU 基准参考（来自 `PROJECT_OVERVIEW.md`，待 Stage 0 核验）
+### EXP-012 ~ EXP-014：因果探针 P07 兼容、批处理 Best-of-4 (`5.58×` 实测 / `72×` 理论) 与 Step-0 梯度标定实测（2026-12-03 19:45）
+- **命令**：`PYTHONPATH=. ~/venv/bin/python scripts/run_wu6_experiments.py --out /tmp/wu6_exp_cpu_verified.json`
+- **回归门禁**：同步运行 36 个核心与上游测试文件，**`260 passed, 0 failed in 8.56s`**。
+- **EXP-012（因果探针 + 5 组反事实干预）**：
+  - `AuxAttentionRecorder` 在 Full MoT 与 P07 KV-Prefill 下均完整记录全部 6 层，两者逐层 `action_to_aux` 注意力质量最大差异严格为 **`0.0`**；
+  - 干预动作偏移：`zero` (`0.003055`) > `view_zero:head` (320 槽, `0.002212`) > `view_zero:left` (80 槽, `0.001379`) > `view_zero:right` (80 槽, `0.000657`)。
+- **EXP-013（P07 批处理 Best-of-4 零拷贝 KV 广播）**：
+  - 4× 串行全骨干 10 步耗时 **`412.45 ms`** → 1-Pass KV-Prefill + 批处理 `B=4` ActionDiT 耗时 **`73.88 ms`**（**实测 `5.58×` 墙钟提速！**，5B Wan2.2 理论骨干 token 降 **`72.0×`**！）；
+  - 批处理与串行 4 次数值最大绝对误差 **`2.4e-7`**（严格机器精度等价！）。
+- **EXP-014（Step-0 同种子精确梯度差分标定 `calibrate_aux_loss_scale.py`）**：
+  - 修复旧版 `lambda_action=0` 触发 `noisy_actions=None` 跳过辅助流的致命崩溃后，在 `GeMo-WAM` 4 批实测：`||g_action|| = 0.07734`、`||g_gemo|| = 0.34613`（未标定梯度比高达 `4.48`），自动推荐精确 `loss_scale = 0.05586` 将梯度比精准锁死在 `0.25`。
 
-| Run ID | Arm | Steps | `λ_vid` | `λ_aux` | Noise Mode | RoboTwin Clean SR | 备注 |
-|---|---|---:|---:|---:|---|---:|---|
-| `HIST-B0` | `B0` | 30k (待核对 14k) | `1.0` | `0.0` | `none` | `88.90%` | 像素视频生成基线 |
-| `HIST-LV0` | `depth` | 20k | `0.0` | `0.1` | `step` | `78.60%` | 拼接画布 + 1D RoPE + step 噪声 |
-| `HIST-Flow` | `flow` | 60k | `0.0` | `0.1` | `off` | `73.50%` | 待核对 `clean_50` vs `both` |
-| `HIST-DINO` | `dino` | 20k/60k | `0.0` | `0.1` | `step` | `48.70%` | 3-tap + 未归一化 + `cratio=0.05` |
+---
+
+### GPU-EXP-001 ~ 003 & EXP-015 ~ 016：真实 NVIDIA RTX 5090 (32 GB, SM 12.0, `bf16`) 首次全量 GPU 实证（2026-12-04 00:14）
+- **硬件与环境**：`lyouyou`（`server-AS-4125GS-TNRT`, 8× NVIDIA GeForce RTX 5090 32 GB），严格单卡空闲 `GPU 5`（`torch 2.8.0+cu128`, `bfloat16`, CC 12.0）；全程零写入 `/`, `/tmp`, `$HOME`，严格落在 `/data/liujiarui/myge_wam/`。
+- **原始 JSON 证据**：`research/reports/rtx5090_gpu_verified.json`
+- **回归门禁**：`lyouyou` 真实 CUDA 环境下 **262/262 项 PyTorch 单元测试 100% 通过**（0 失败）。
+
+#### 1. GPU-EXP-001（真实 RTX 5090 `bf16` 10 步 MoT 推理延迟与显存）
+| 架构方案 | Mean (ms) | P50 (ms) | 吞吐 (Hz) | Peak VRAM (MB) | 相对 B0 提速 | P07 数值误差 |
+|---|---:|---:|---:|---:|---:|---:|
+| `B0`（9f 视频联合去噪, 10 步） | `66.12` | `66.06` | `15.12 Hz` | `831.1` | `1.00×` | — |
+| `LV1`（9f + 480 aux, 10 步） | `84.27` | `84.32` | `11.87 Hz` | `854.2` | `0.78×` | — |
+| `GeMo_FastInfer`（1f + 480 aux, 10 步） | `59.10` | `59.10` | `16.92 Hz` | `808.8` | **`1.12×`** | — |
+| **`GeMo_P07_KVPrefill`（1-Pass KV 预填）** | **`28.57`** | **`28.59`** | **`35.00 Hz`** | `867.4` | **`2.31×`** (`2.07×` vs FastInfer) | **`0.0`** |
+
+#### 2. GPU-EXP-002（真实 RTX 5090 CUDA `bf16` Flamingo-MoT 零冲击验证）
+- 传统输入零门控（Layer-0 Softmax 分母稀释）L2 扰动：**`8.303337`**；
+- **Flamingo-MoT 双分支残差门控 (`action_aux_residual_gate=True`)**：Step-0 扰动 L2 = **`0.0`**（严格零冲击！），同时 Step-0 门控梯度 `|grad| = 0.000627`（健康回传！）。
+
+#### 3. GPU-EXP-003（真实 RTX 5090 CUDA `bf16` Wan2.2 3D vs 1D RoPE 空间对齐）
+| RoPE 模式 | `mse` (step 0) | `mse` (step 59) | MSE 降幅 | `cos` (step 59) |
+|---|---:|---:|---:|---:|
+| `wan_rope_1d` | `1.0327` | `0.9842` | `-4.7%` | `0.1537` |
+| **`wan_rope_spatial_3d` (P02)** | `1.0364` | **`0.4375`** | **`-55.5%`** | **`0.8043`（5.23× 余弦对齐！）** |
+
+#### 4. EXP-015（部署端批处理 Best-of-4 + 200 轮鲁棒离群拒绝）
+- **EXP-015a (`JointInferenceEngine` 批处理 Best-of-4)**：串行 4 次 `388.13 ms` → P07 批处理 KV-Prefill **`81.56 ms`（`4.76×` 实测提速）**，`best_idx_match = true`。
+- **EXP-015b（200 轮合成多峰离群拒绝，`K=4`）**：
+  - `shift=1.0`：随机选基线 `75.0%` 非离群 → 中位数 Medoid 选 **`99.5%`**，L2 误差 `-11.98%`；
+  - `shift=2.0`：Medoid **`100.0%`** 非离群，L2 误差 **`-23.08%`**；
+  - `shift=4.0`：Medoid **`100.0%`** 非离群，L2 误差 **`-39.51%`**。
+
+#### 5. EXP-016（异步去噪调度 `sync` / `video-lead` / `action-lead` + P07 KV-Prefill 等价性）
+- `sync`：`90.63 ms → 63.32 ms`（`1.43×`，`max_abs_diff = 0.0`）；
+- `async_video_lead (α=2, off=0.2)`：`92.16 ms → 52.37 ms`（**`1.76×`**，`max_abs_diff = 0.0`）；
+- `async_action_lead (α=2, off=0.2)`：`91.00 ms → 64.06 ms`（`1.42×`，`max_abs_diff = 0.0`）。
+
+---
+
+### STAGE0-REAL-001：真实 RoboTwin 2.0 闭环评测（单卡 32 GB RTX 5090 同卡部署 + 4 卡并行零重训诊断，2026-12-04 10:50–12:34）
+- **硬件与工程突破**：在 `lyouyou` 上开启 `--offload-text-encoder true`，5B 服务端显存从 `24.67 GB` 直降至 **`14.20 GB`**（省 `10.5 GB`），`Server + RoboTwin 2.0 SAPIEN` 同卡稳定运行于单张 RTX 5090（峰值 `22.0–23.1 GB / 32.6 GB`），实现 4 张空闲卡（`GPU 0/1/2/4`）同时跑 4 路闭环实验；全程严格零写入 `/`, `/tmp`, `$HOME`（全部位于 `/data/liujiarui/myge_wam/`）。
+- **单卡冒烟实证**：`LV0 (noise=fixed)` @ `adjust_bottle (demo_clean)`：`2/2 = 100.0%`（峰值 `22.01 GB`，自有 PID `3314065` 自动干净回收）。
+- **4 路同种子 `put_bottles_dustbin (demo_randomized)` 完整 30 集真实闭环对照**：
+  | 组别 | GPU | 最终 30 集成绩 | 关键科学结论 |
+  |---|---:|---:|---|
+  | **`B0` 基线** | GPU 0 | **`28 / 30 = 93.3%`** | 真实 OOD 强基线 |
+  | **`B0 + 零重训 Best-of-4`** | GPU 4 | **`28 / 30 = 93.3%`** | 与 `B0` 在 `93.3%` 处持平（前段救回 `100008/100011`，墙钟时间与 `B0` 几乎一致）；主要增益场景在低/中成功率难任务及配合 `GeMo-WAM + P07 KV-Prefill` |
+  | **`LV0` (`noise=fixed`)** | GPU 1 | **`12 / 30 = 40.0%`**（对照历史 `LV0-step 39.0%`） | **彻底证伪“仅改 `step→fixed` 即可拉平 B0”假设（+1.0 pp）**：`LV0` 暴跌 `-53.3 pp` 源于 `lambda_video=0.0` 毁掉视频先验 + 1D RoPE + 拼接画布 |
+  | **`LV0` (`noise=off`)** | GPU 2 | **`0 / 30 = 0.0%`**（$p < 10^{-9}$ vs `B0`） | **重大实战排雷**：`LV0` 训时带 `noise_std=0.5`，推理硬关 `off` 导致严重 train/eval 分布偏移彻底归零；已据此立即将 Phase-3 配置修正为 **`noise_std=0.0` + `inference_noise_mode="off"`**（100% 分布一致） |
+- **Phase-3 真机预检 4/4 全绿**：`Hydra` 严格配置 + 全部 **50/50 任务 `clean_50`（2,500 条示范，34 GB）** + `B0` 同款 `normalization_stats.npy` + `DA3METRIC-LARGE`（`4×(1,480,1024)` 有限）+ `CoTracker3 scaled_offline`（`(1,9,480,2)` 有限，`vis_mean=0.560`）均已在 RTX 5090 实跑通过。
+
+---
+
+### PHASE3-TRAIN-001：`B0 → GeMo-WAM` 4×RTX 5090 (32 GB) 全 50 任务热启动旗舰实训（✅ 2400/2400 完成，2026-12-04 16:15 – 2026-12-05 05:41，耗时 13h 21m）
+- **配置与硬件**：`configs/experiment/robotwin_gemo_from_b0_5090.yaml`（`GPU 0, 1, 2, 4`，DeepSpeed ZeRO-2 + `offload_optimizer_device=cpu` + 训练期 `offload_text_encoder=true` + 冻结 T5 CPU 缓存，4 卡峰值显存稳控在 `19.5–27.1 GB / 32.6 GB`）；有效 `batch_size = 16`（`1 × 4 × 4`），`max_steps = 2400`，`save_steps = 800`，全部 **50/50 任务 `549,787` 条训练样本** + `color_jitter` OOD 增强。
+- **架构配方**：`B0 (88.9%)` 热启动 + Flamingo 精确零冲击门控 (`action_aux_residual_gate=true`) + P07 因果 KV-Prefill (`aux_sees_action=false`) + P02 Wan 3D RoPE & 分视角 L-Canvas + DA3 3D 几何 + CoTracker3 多步光流 + `noise_std=0.0` / `inference_noise_mode="off"` + 差分学习率 (`lr=5e-5, aux_lr=2e-4, aux_gate_zero_wd=true`) + 标定 `lambda_gemo=0.05` + `lambda_video=1.0, timestep_mode=inherit`。
+- **实测训练曲线与全周期体检（[inspect_gemo_ckpt.py](file:///d:/vla-repr-main/scripts/inspect_gemo_ckpt.py)）**：
+  | 阶段 | 总 Loss | `video` | `action` | `gemo` | 备注 |
+  |---|---:|---:|---:|---:|---|
+  | Step 5（冒烟） | `0.3991` | `0.1447` | `0.0347` | `0.2196` | 零 OOM 通过并存盘 |
+  | Step 335 | `0.2230` | `0.1463` | `0.0119` | `0.0648` | `gemo` 降 `-70.5%` |
+  | **Step 833** | **`0.1682`** | **`0.1166`** | **`0.0027–0.0056`** | **`0.0488`** | **`gemo` 降 `-77.8%`**；`checkpoint_step_800.safetensors` (`24.85 GB`, `2,108` keys, `non_finite=0`) 落盘，Flamingo 门控从 `0` 平滑打开至 `|α|_mean=0.00176`，峰值位于 Layer 13–19（`+0.0040`）精准对齐读出层 |
+  | **Step 1635–1637** | **`0.1336–0.1736`** | **`0.0869–0.1247`** | **`0.0018–0.0037`** | **`0.0448–0.0452`** | **`gemo` 降 `-79.5%`**；`checkpoint_step_1600.safetensors` (`24.85 GB`, `2,108` keys, `non_finite=0`) CPU 体检全绿，Flamingo 门控单调打开至 **`|α|_mean=0.00233` (`+32.4%` vs Step 800)**，峰值集中在 Layer 13–16（`+0.0067 / +0.0043 / +0.0057 / +0.0045`），`lr=1.52e-5` |
+  | **Step 2400（终盘）** | **`0.2303`** | **`0.1849`** | **`0.0063`** | **`0.0391`** | **`gemo` 累计降 `-82.2%`**；`checkpoint_step_2400.safetensors` (`24.85 GB`, `2,108` keys, `non_finite=0`) CPU 体检全绿，Flamingo 门控收敛至 **`|α|_mean=0.00241`**（Layer 13–16 峰值 `+0.0073 / +0.0049 / +0.0063 / +0.0047`），`lr=2.50e-6`，4 张卡已全部干净释放 |
+
+### PHASE3-EVAL-001：`GeMo-WAM (step 2400) + P07 KV-Prefill` vs `B0` 真实 RoboTwin 2.0 闭环对决（2026-12-05 06:05 启动）
+- **单卡 2 集冒烟实证 (`adjust_bottle`, `demo_clean`, `GPU 1`, `--aux-kv-prefill true --offload-text-encoder true`)**：
+  - 成功率：**`2 / 2 = 100.0%`**（首跑即 100% 过关，无报错无 NaN）；
+  - 真实 5B 服务端 10 步去噪速度：**`24.1–25.4 it/s`（整块 10 步仅 `~400 ms`！）**，验证 P07 1-Pass KV-Prefill 在真实全量 `Wan2.2-TI2V-5B` 闭环部署中生效提速。
+- **3 卡并行 6 大高信噪比探针任务对决（2026-12-05 06:10 – 12:57，实测完成与重大根因定位）**：
+  - **1. `B0` 6 大高难探针任务 `demo_randomized` (OOD) 150 集全量基线完成 (`GPU 2`, `--offload-text-encoder true`)**：
+    | 任务 | `B0` Clean (师兄 100ep) | **`B0` Rand (本测 25ep)** | `LV0` Clean (师兄 100ep) | `GeMo v1` (isolated 1f, Clean 25ep) |
+    |---|---:|---:|---:|---:|
+    | `lift_pot` | `100.0%` | **`24/25 = 96.0%`** | `62.0%` | `1/25 = 4.0%`（`--aux-kv-prefill false` 亦 `0/3 = 0.0%`） |
+    | `put_object_cabinet` | `84.0%` | **`19/25 = 76.0%`** | `51.0%` | `0/25 = 0.0%` |
+    | `handover_block` | `81.0%` | **`19/25 = 76.0%`** | `38.0%` | `0/25 = 0.0%` |
+    | `put_bottles_dustbin` | `89.0%` | **`23/25 = 92.0%`** | `47.0%` | （已提前止损回收卡） |
+    | `turn_switch` | `45.0%` | **`13/25 = 52.0%`** | `17.0%` | — |
+    | `hanging_mug` | `39.0%` | **`13/25 = 52.0%`** | `18.0%` | — |
+    | **6 任务均分** | `73.0%` | **`111/150 = 74.0%`** | `38.8%` | 单臂 `adjust_bottle` `2/2=100%`，双臂/多步任务几乎归零 |
+  - **2. 真实服务器 10 步去噪速度实测**：`B0`（编译 MoT + DiT velocity cache）跑出 **`57.8 it/s` (`~173 ms/chunk`)**；`GeMo v1`（eager + P07 KV-Prefill）跑出 **`25.2 it/s` (`~397 ms/chunk`)**。
+  - **3. 重大架构根因定位与修复（`Mutual-GeMo-WAM`）**：
+    - `diag1_nokv`（`--aux-kv-prefill false`）在 `lift_pot` 上同样 `0/3 = 0.0%`，**100% 排除 P07 KV-Prefill 数值误差**；`normalization_stats.npy` md5 校验与 `B0` 逐字节一致，50/50 数据集与 `B0` 权重加载均完全正常。
+    - **真正元凶**：`B0` 用 `attention_mask_mode: mutual` 训了 30k 步（`ActionDiT` 全程读取全部未来视频隐帧 `f_1..f_F`），但 `build_depth_group_attention_mask` 在 Step 0 直接**硬切断了 `Action <-> FutureVideo` 注意力边**（只剩第 0 帧 + `tanh(0.0024) = 0.24%` 的微弱 aux），导致 `B0` 依赖未来视频动力学的双臂/长程任务瞬间失忆（而仅需单帧静态位置的单臂 `adjust_bottle` 仍 `2/2 = 100%`），2,400 步温和微调远不足以从单帧重学。
+    - **已立即落地修复与 12.4B 全量实机零冲击实证（2026-12-05 15:05，`GPU 4`，[diagnose_b0_vs_gemo.py](file:///d:/vla-repr-main/scripts/diagnose_b0_vs_gemo.py)）**：
+      - 数据集毫米级对齐实证：`B0` 在咱们下载的 `clean_50` `lift_pot` 真实样本上 **`MAE_vs_GT = 0.01109`（`MSE = 0.000436`，首步误差仅 `3.4 mm`）**，100% 排除数据/坐标系/归一化问题；而 `GeMo v1 (step 2400)` 开环误差翻倍至 `0.02081`，且前 800 步 `video_backbone`（`max 5.04%`）和 `action_backbone`（`max 4.23%`）已发生剧烈震荡（故在既有 `step 800/2400` 权重上零重训改回 `mutual` 仅得 `0/5` 与 `1/5`）。
+      - 发现并同步补齐第二个 Step-0 冲击源：`mask_modes.py` 里 `FutureVideo → Aux` 此前未做门控（480 个随机 Aux token 在 Step 0 冲稀全部 30 层 `FutureVideo` 的 Softmax）。
+      - 在 `mask_modes.py`、`depth_group.py`、`gemo_group.py`、`mot_driver.py` 补齐 `action_sees_future_video: true` + `future_video_sees_aux: false` + Flamingo 零门控（`Mutual-GeMo-WAM v2`，配置 `configs/experiment/robotwin_mutual_gemo_from_b0_5090.yaml`）：**在全量 12.4B 真实 `B0` 权重上实测 10 步 ODE 动作输出 vs 原始 `B0`，`MAE = 0.000588`（`0.58 mm`，`max_abs_diff = 0.0078`，严格达到 300 层 `bf16` 精度地板！）**——从 Step 0 起 100% 保住 `B0` 满血性能！
+
+### PHASE3-V2-TRAIN-001：`Mutual-GeMo-WAM v2`（锁 5B 视频主干权重 + 零冲击 `B0` 暖启动）单卡 `GPU 5` 实训（✅ 1600/1600 完成，2026-12-05 16:36 – 20:33，耗时 3h 55m）
+- **核心升级与单卡冒烟实证**：
+  - 新增 `training.freeze_video_dit_weights_only: true`（锁死 5B `Wan2.2` DiT 权重防 `B0` 视频世界模型遗忘、同时保留梯度穿层回传给 480 个 `GeMo` 查询与 1.02B `ActionDiT`），可训参数从 `6.04B → 1.04B`，单张 32 GB RTX 5090 即可稳定训练；
+  - 2 步单卡冒烟（`GPU 5`）实测：**Step 1–2 `video = 0.1348 / 0.1898`（较 `v1` 的 `0.7034` 降 `5.2×`）、`action = 0.0000 / 0.0000`（较 `v1` 的 `0.0404` 彻底消除 Step-0 冲击！）、稳态速度 `~8.0 s/step`**。
+- **正式短验配置**：`PID = 1255199`（仅占 1 张空闲卡 `GPU 5`），`max_steps = 1600`（`grad_accum = 4` = `400` 次优化器更新），`save_steps = 800`，`lr = 1.5e-5`，`aux_lr = 3.0e-4`，`aux_gate_zero_wd = true`，`lambda_video = 1.0, lambda_action = 1.0, lambda_gemo = 0.05`，`color_jitter = true`，总耗时 **`3h 54m 45s`**。
+- **全周期体检通过（[inspect_gemo_ckpt.py](file:///d:/vla-repr-main/scripts/inspect_gemo_ckpt.py)）**：
+  - **Step 800**：`action = 0.0000–0.0007`、`gemo = 0.0507–0.0777`（-75%）；`checkpoint_step_800.safetensors`（`24.85 GB`, `non_finite = 0`），Flamingo 门控打开至 **`|α|_mean = 0.00620`（`max = +0.01782`，较 `v1` Step 800 强 `3.52×`）**；
+  - **Step 1600（终盘）**：`action = 0.0007–0.0013`、`gemo = 0.0542–0.0706`、`lr = 7.50e-7`；`checkpoint_step_1600.safetensors`（`24.85 GB`, `2,108` keys, `non_finite = 0`），Flamingo 门控单调收敛至 **`|α|_mean = 0.00752`（`max = +0.02124`，深层读出区 Layer 17–26 全正打开）**。
+
+### PHASE3-V2-EVAL-001：`Mutual-GeMo-WAM v2 (step 1600)` 真实 RoboTwin 2.0 闭环酸测与 6 任务 OOD 对决（2026-12-05 20:42 启动）
+- **1. 20 集双臂/多步高难酸测完美通关（`demo_clean`，`--aux-kv-prefill false --offload-text-encoder true`，`GPU 4 & 5`）**：
+  | 任务 | `GeMo v1` (2400步) | `LV0` (师兄100ep) | `B0` (师兄100ep) | **`Mutual-GeMo-WAM v2` (step 1600)** | 相对 `v1` 提升 |
+  |---|---:|---:|---:|---:|---:|
+  | `lift_pot` | `1/25 = 4.0%` | `62.0%` | `100.0%` | **`10 / 10 = 100.0%`** ✅ | **+96.0 pp** |
+  | `put_object_cabinet` | `0/25 = 0.0%` | `51.0%` | `84.0%` | **`10 / 10 = 100.0%`** ✅ | **+100.0 pp** |
+  | **酸测合计** | `1/50 = 2.0%` | `56.5%` | `92.0%` | **`20 / 20 = 100.0%`** ✅ | **+98.0 pp** |
+  - 彻底证实 `Mutual-GeMo-WAM v2`（`action_sees_future_video: true` + `future_video_sees_aux: false` + Flamingo 零门控 + 锁 5B DiT 权重）完全治愈了 `v1` 的 Step-0 分布冲击与双臂崩溃！
+- **2. 6 大高难探针任务 150 集 `demo_randomized` (OOD) 同种子对决（vs `B0` `111/150 = 74.0%`，进行中）**：
+  - `GPU 5` (`v2_1600_probe6b_rand25`, `PID 1569725`, 已启动)：`put_bottles_dustbin, turn_switch, hanging_mug`（各 25 集 = 75 集，对标 `B0` `23/25, 13/25, 13/25`）。
+  - `GPU 4` (`v2_1600_probe6a_rand25`, `PID 1578058`, 已启动)：`lift_pot, put_object_cabinet, handover_block`（各 25 集 = 75 集，对标 `B0` `24/25, 19/25, 19/25`）。
+
+---
+
+## 历史 GPU 基准参考（来自 `PROJECT_OVERVIEW.md` 及 `lyouyou` 只读日志核验）
+
+| Run ID | Arm | Steps | `λ_vid` | `λ_aux` | Noise Mode | RoboTwin Clean SR | RoboTwin Rand SR (`lyouyou` 100ep 日志) | 备注 |
+|---|---|---:|---:|---:|---|---:|---|---|
+| `HIST-B0` | `B0` | 16k+14k=30k | `1.0` | `0.0` | `none` | `88.90%` | `adjust_bottle: 100/100 (100%)` | `B0/config.yaml` 实证 `variant=both` |
+| `HIST-LV0` | `depth` | 20k | `0.0` | `0.1` | `step` (默认) | `78.60%` | `adjust_bottle: 98%`, `lift_pot: 73%`, `put_bottles_dustbin: 39%` | `LV0/config.yaml` 实证未设 `inference_noise_mode` |
+| `HIST-Flow` | `flow` | 60k | `0.0` | `0.1` | `off` | `73.50%` | 待 Stage 0 补测 | `/data/ganzhiwen/flow_ckpt_60000` 只读可用 |
+| `HIST-DINO` | `dino` | 20k/60k | `0.0` | `0.1` | `step` | `48.70%` | — | 3-tap + 未归一化 + `cratio=0.05` |

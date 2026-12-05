@@ -10,18 +10,56 @@
 *(请白天直接在这里写你的意见、改动说明、云端/实验室测试结果或新想法)*
 
 - 2026-12-02: 建立共用仓库 `https://github.com/VoDophin/MyGe-WAM`，由 Agent 夜间主力推进，白天由人 review/测试后再视情况合入上游 `KarasuAk1/vla-repr`。前期先用本地 + 云端方案，实验室服务器待评估安全后再开放。
+- 2026-12-03 23:44: **正式授权 GPU 主机 `Host lyouyou` (`HostName 172.30.1.244`, `User liujiarui`)**，并立下 **L0 绝对红线（严禁越界）**：对于用户提供的任何 GPU 主机，可以使用里面的 GPU，**但绝对禁止写入根目录 `/`、`/tmp` 目录和自己的 `$HOME` 目录（`/home/liujiarui`），一切文件、代码、缓存、临时文件与输出必须严格放在 `/data/` 目录下！**
+- 2026-12-03 23:46: **Windows 本机大数据集存储红线**：本机所有大数据集统一放在外置硬盘 `E:\Data` 目录下。
+- 2026-12-03 23:52: **L0 进程安全绝对红线（严禁越界！）**：**绝对禁止 kill 别人起的进程**（禁用 `pkill`/`killall`，仅管理自己在 `/data/liujiarui/myge_wam/pids/` 记录的进程，且只使用 `nvidia-smi` 确认 0 进程空闲的 GPU，**同时使用空闲卡上限 4 张**）。
 
 ---
 
 ## Pending Questions for Human (需要你白天确认的事项)
 
-1. **安装本机 Git 并完成首次推送**：检测发现本机 `E:\Git\cmd`（PATH 中残留路径）当前不存在，本机未安装 `git.exe`。我已经写好一键初始化并推送脚本 [scripts/init_myge_wam_git.ps1](../scripts/init_myge_wam_git.ps1)（自动排除 `结论.md`、关联 `origin=https://github.com/VoDophin/MyGe-WAM.git` 与 `upstream=https://github.com/KarasuAk1/vla-repr.git`、创建并推送 `agent/autonomous` 分支）。你白天装好 Git（`winget install --id Git.Git -e`）后运行一次即可，后续夜间波次我就能自动 `git commit + push`。
-2. **云端 GPU 入口**：如果你后续准备使用 Google Cloud / Colab 跑冒烟实验（如 `pytest`、step-0 梯度标定、推理噪声消融、`demo_randomized` OOD 评测），请在这里写明偏好的方式（Colab Notebook 导出 vs GCP VM 脚本）。
-3. **B0 步数核对**：[PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md) 中 B0 汇总表写 30k 步、正文 ckpt 路径写 `checkpoint_step_14000.safetensors`；同时请确认之前 60k 的光流实验跑的是 `clean_50` 还是 `both`。
+1. **`lyouyou` (`172.30.1.244`) 网络路由被本机 Mihomo TUN 截获（需放行局域网网段）**：
+   - `2026-12-04 09:57` 实测 `Test-NetConnection 172.30.1.244 -Port 22` 显示流量走到了 `InterfaceAlias: Mihomo (198.18.0.1)`，导致 SSH 在 `banner exchange` 超时；
+   - **恢复方式**：在 Mihomo 配置中将 `172.30.0.0/16` 设为 `DIRECT` / 加入 TUN `route-exclude-address`，或恢复直连实验室网络后即可立即恢复全自动 GPU 执行。
+2. **首次 GitHub 推送（可选）**：本机 `MinGit 2.56.1` 已安装至 `C:\Users\26948\AppData\Local\Programs\MinGit\cmd`，有空运行一次 [scripts/init_myge_wam_git.ps1](../scripts/init_myge_wam_git.ps1) 完成 GitHub 鉴权推送即可同步 `VoDophin/MyGe-WAM`。
 
 ---
 
-## Agent Morning Summary (Latest Work Unit — WU-5, 2026-12-03 15:22–15:40)
+## Agent Morning Summary (Latest Work Unit — WU-8, 2026-12-04 00:00–09:58)
+
+1. **首次真实 NVIDIA RTX 5090 (32 GB, SM 12.0, `bf16`) GPU 全量实证完成（[rtx5090_gpu_verified.json](reports/rtx5090_gpu_verified.json) + [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)）**：
+   - 在 `lyouyou` 单张空闲 RTX 5090（`GPU 5`）上跑通 **`262 / 262` 全量 PyTorch 回归测试**；
+   - **`GPU-EXP-001`**：`GeMo + P07 1-Pass KV-Prefill` 实测 **`28.57 ms` (`35.00 Hz`)**，较 `B0 (66.12 ms)` 提速 **`2.31×`**、较 `GeMo_FastInfer (59.10 ms)` 提速 **`2.07×`**，且 `max_abs_diff = 0.0`；
+   - **`GPU-EXP-002`**：RTX 5090 CUDA 上传统零门控 Softmax 分母稀释 L2 扰动高达 `8.303`，**Flamingo-MoT 残差门控 Step-0 扰动严格为 `0.0`** 且梯度正常回传（`0.000627`）；
+   - **`GPU-EXP-003`**：Wan2.2 真实 `spatial_3d` RoPE 较 `1d` RoPE 余弦对齐提升 **5.23×（`0.1537 → 0.8043`）**、MSE 降 **55.5%**；
+   - **`EXP-015 / EXP-016`**：部署端批处理 Best-of-4 实测提速 **`4.76×`**（200 轮多峰离群拒绝率 `99.5%–100%`）；异步去噪（`video-lead` / `action-lead`）+ P07 KV-Prefill 严格 **`0.0` 误差**（提速 `1.76×`）。
+2. **两大 32 GB RTX 5090 关键系统突破（直接解锁单卡评测与 4 卡 5B 热启动训练）**：
+   - **单卡 32 GB RoboTwin 2.0 闭环评测**：新增 `--offload-text-encoder`（[engine.py](../openwam/deploy/engine.py), [encode.py](../openwam/model/video_backbone/wan/encode.py), [server.py](../openwam/deploy/server.py)），将 11 GB UMT5-XXL 卸载到 441 GiB 主机内存并复用 `prompt_embed_cache`，服务端显存 `24.4 GB → ~13.5 GB`，单张空闲 5090 即可同卡跑 `Server + SAPIEN`；
+   - **免重下 25 GB Wan2.2 的 `B0 → GeMo-WAM` 4×5090 训练链路**：升级 [pipeline_builder.py](../openwam/model/video_backbone/wan/pipeline_builder.py) 支持直接从 `components` 构建骨干并用 `B0`（`checkpoint_step_14000.safetensors`）热启动，完成 4×5090 ZeRO-2 CPU-Offload 配置 [robotwin_gemo_from_b0_5090.yaml](../configs/experiment/robotwin_gemo_from_b0_5090.yaml) 与一键启动器 [run_lyouyou_train_gemo_from_b0.sh](../scripts/run_lyouyou_train_gemo_from_b0.sh)。
+3. **`lyouyou:/data/liujiarui/myge_wam/` 预下载完成第一批实训资产（严格零写入 `/`, `/tmp`, `$HOME`）**：
+   - 冻结教师 `DA3METRIC-LARGE`（`1.3 GB`）与 `CoTracker3 scaled_offline.pth`（`98 MB`）已就绪；
+   - RoboTwin 2.0 `aloha-agilex_clean_50` Dev-10 + `put_bottles_dustbin` 共 **11 任务 550 条专家轨迹（`8.8 GB` 解压完毕）** 已就绪并软链对齐 `B0` 同款 `normalization_stats.npy`；
+   - 知识精讲扩充至 **10 篇**（新增 [10_async_denoising_schedules_and_closed_loop_control.md](KNOWLEDGE_NOTES/10_async_denoising_schedules_and_closed_loop_control.md)）。
+4. **当前阻塞（仅此一项）**：`09:54` 后本机 `Mihomo` TUN 截获了 `172.30.1.244:22`，导致 SSH banner 超时。一旦恢复 `lyouyou` 直连，我将自动续下剩余 39 任务 `clean_50`、完成 `da3`/`co-tracker` 源码克隆，并第一时间在空闲 5090 上开跑 Stage 0 闭环评测与 Phase-3 `B0 → GeMo-WAM` 实训。
+
+---
+
+### Previous Summary (WU-6, 2026-12-03 19:16–19:48)
+
+1. **已按要求取消旧定时任务，切换为全天 45 分钟连续推进模式**。
+2. **深度审计 #14–#16 抓并修复 3 个真实运行时 Bug（`W15-1`）**：
+   - 修复 [calibrate_aux_loss_scale.py](../scripts/calibrate_aux_loss_scale.py) 在 `lambda_action=0` 时触发 `noisy_actions=None` 跳过辅助流导致的第 0 步致命崩溃（改用同种子精确梯度差分法 `g_aux = g_joint - g_act` 并补齐 `gemo/vjepa` 5 路支持）；
+   - 修复 [aux_probe.py](../openwam/model/architectures/dual_system/aux_probe.py) 在 P07 矩形 KV-Prefill 下漏录注意力层的问题，以及 [probe_aux_reliance.py](../scripts/probe_aux_reliance.py) 在 `GeMo-WAM` 快速推理下的 `s_video_future` 偏移。
+3. **新突破：P07 批处理 Best-of-4 零拷贝 KV 广播（`W15-2` / `EXP-013`）**：
+   - 单帧 Prefill 缓存的 30 层 `(K_l, V_l)` 零拷贝 `expand(K,-1,-1)` 并行跑 `K=4` 条 10 步动作去噪 + 鲁棒中位数 Medoid 离群剔除；
+   - **EXP-013 实测**：`412.45ms → 73.88ms`（**实测 `5.58×` 墙钟提速！**），与串行 4 次数值误差仅 **`2.4e-7`**，5B 骨干理论算力比 B0 Best-of-4 直降 **`72.0×`**！
+4. **全量验证与文档更新（`260/260 PASS` + `EXP-012..014`）**：
+   - `myge-wam-gate1-cpu` 实测 **`260 passed, 0 failed`（8.56s）** 并立刻停机；`EXP-012`（因果探针）、`EXP-013`（批处理 Best-of-4）、`EXP-014`（Step-0 梯度标定）全部记入 [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)；
+   - 知识精讲扩充至 **9 篇**（新增 [09_test_time_scaling_batched_kv_and_causal_probing.md](KNOWLEDGE_NOTES/09_test_time_scaling_batched_kv_and_causal_probing.md)）。
+
+---
+
+### Previous Summary (WU-5, 2026-12-03 15:22–15:40)
 
 1. **真实预训练 DINOv2 (`EXP-010`) + 真实 Wan2.2 3D vs 1D RoPE 决定性实证 (`EXP-011`)**（已写入 [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)）：
    - **EXP-011（P02 3D 空间 RoPE 铁证）**：直接调用官方 `dit.py` 的 `precompute_freqs_cis_3d` + `rope_apply` `(22,21,21)`，在**零 `slot_pe` + 每步全新随机场景（杜绝死记硬背）**下，旧版 1D RoPE 60 步仅达 `cos = 0.1482`（MSE 降 2.9%），而我们的 **`wan_rope_spatial_3d` 飙升至 `cos = 0.6494`（+50.12 pp / 4.38×！）且 MSE 骤降 36.6%（`1.062 → 0.673`）**！
