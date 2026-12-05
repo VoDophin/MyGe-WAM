@@ -178,8 +178,13 @@ echo "  srv_gpu=${SRV_GPU} sim_gpu=${SIM_GPU} offload_t5=${OFFLOAD_TEXT_ENCODER}
 echo "  shadow_ckpt=${SHADOW_CKPT}"
 echo "================================================================"
 
-GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-GIT_BRANCH="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+if git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    GIT_BRANCH="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+else
+    GIT_COMMIT="$(cat "${REPO_ROOT}/.git_commit" 2>/dev/null || echo unknown)"
+    GIT_BRANCH="synced"
+fi
 cat > "${SHADOW_CKPT}/eval_manifest.json" <<EOF
 {
   "tag": "${TAG}",

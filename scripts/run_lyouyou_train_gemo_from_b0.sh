@@ -69,9 +69,15 @@ OUT_DIR="${MYGE_WAM_ROOT}/outputs/train/${RUN_NAME}"
 LOG_FILE="${MYGE_WAM_ROOT}/logs/train_${RUN_NAME}.log"
 mkdir -p "${OUT_DIR}"
 
-GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-GIT_BRANCH="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-GIT_DIRTY="$(git -C "${REPO_ROOT}" status --porcelain 2>/dev/null | head -n 1 | wc -l | tr -d ' ')"
+if git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    GIT_BRANCH="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    GIT_DIRTY="$( (git -C "${REPO_ROOT}" status --porcelain 2>/dev/null || true) | wc -l | tr -d ' ' )"
+else
+    GIT_COMMIT="$(cat "${REPO_ROOT}/.git_commit" 2>/dev/null || echo unknown)"
+    GIT_BRANCH="synced"
+    GIT_DIRTY="0"
+fi
 cat > "${OUT_DIR}/run_manifest.json" <<EOF
 {
   "run_name": "${RUN_NAME}",
