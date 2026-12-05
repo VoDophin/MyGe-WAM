@@ -147,8 +147,72 @@ def select_best_of_k(
     return best.candidate_index, scored
 
 
+def score_action_medoid_consistency_pure(candidates: Sequence[Sequence[float]]) -> list[float]:
+    """Score K candidate action vectors by proximity to the consensus medoid (pure Python).
+
+    Ideal for P07 Batched Best-of-K (where [V_0|Aux] is prefilled once and K action
+    trajectories are denoised in parallel): outlier hallucination trajectories sit
+    far from the cluster mode and receive low scores ``exp(-d_i / median_d)``.
+    """
+    k = len(candidates)
+    if k == 0:
+        return []
+    if k == 1:
+        return [1.0]
+    vecs = [[float(v) for v in c] for c in candidates]
+    robust_dists: list[float] = []
+    for i in range(k):
+        dists_i = sorted(
+            math.sqrt(sum((a - b) ** 2 for a, b in zip(vecs[i], vecs[j])))
+            for j in range(k)
+            if i != j
+        )
+        # Median distance to peers is robust to outlier hallucinations (unlike mean distance!)
+        mid_idx = (len(dists_i) - 1) // 2
+        robust_dists.append(dists_i[mid_idx])
+    ordered = sorted(robust_dists)
+    med = ordered[k // 2]
+    scale = max(med, 1e-6)
+    return [math.exp(-d / scale) for d in robust_dists]
+
+
+def compute_best_of_k_trunk_budgets(
+    *,
+    num_candidates: int = 4,
+    tokens_per_frame: int = 120,
+    num_video_frames: int = 9,
+    aux_tokens: int = 480,
+    denoise_steps: int = 10,
+) -> dict[str, dict[str, float]]:
+    """Compare 5B Wan2.2 trunk token-forwards for Best-of-K sampling vs P07 Batched KV-Prefill."""
+    k = int(num_candidates)
+    b0_bestofk_trunk = k * denoise_steps * (tokens_per_frame * num_video_frames)
+    gemo_serial_trunk = k * denoise_steps * (tokens_per_frame + aux_tokens)
+    # P07 Batched Best-of-K: 1 prefill pass over [V_0 | Aux], zero-copy expanded across all K candidates!
+    p07_batched_trunk = tokens_per_frame + aux_tokens
+    return {
+        "B0_BestOfK": {
+            "num_candidates": k,
+            "trunk_tokens_total": b0_bestofk_trunk,
+            "trunk_reduction_vs_b0": 1.0,
+        },
+        "GeMo_FastInfer_Serial_BestOfK": {
+            "num_candidates": k,
+            "trunk_tokens_total": gemo_serial_trunk,
+            "trunk_reduction_vs_b0": round(b0_bestofk_trunk / gemo_serial_trunk, 2),
+        },
+        "GeMo_P07_Batched_KVPrefill_BestOfK": {
+            "num_candidates": k,
+            "trunk_tokens_total": p07_batched_trunk,
+            "trunk_reduction_vs_b0": round(b0_bestofk_trunk / p07_batched_trunk, 2),
+        },
+    }
+
+
 __all__ = [
     "VerifierScore",
+    "compute_best_of_k_trunk_budgets",
+    "score_action_medoid_consistency_pure",
     "score_cross_layer_consistency_pure",
     "score_cross_layer_consistency_torch",
     "score_kinematic_coherence_pure",

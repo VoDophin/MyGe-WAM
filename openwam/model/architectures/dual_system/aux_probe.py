@@ -344,9 +344,13 @@ class AuxAttentionRecorder:
         def _wrapped(q_cat, k_cat, v_cat, attn_mask):
             out = orig(q_cat, k_cat, v_cat, attn_mask)
             with torch.no_grad():
-                if q_cat.shape[1] == expected_q and s_act > 0:
+                # Support both full MoT (q_len == expected_q) AND P07 cached KV-Prefill (q_len == s_act, k_len >= expected_q)
+                is_full_mot = q_cat.shape[1] == expected_q
+                is_p07_cached = (q_cat.shape[1] == s_act) and (k_cat.shape[1] >= expected_q)
+                if (is_full_mot or is_p07_cached) and s_act > 0:
                     prefix_kv = k_cat.shape[1] - expected_q
-                    q = rearrange(q_cat[:, -s_act:, :], "b s (n d) -> b n s d", n=n_heads).float()
+                    q_slice = q_cat[:, -s_act:, :] if is_full_mot else q_cat
+                    q = rearrange(q_slice, "b s (n d) -> b n s d", n=n_heads).float()
                     k = rearrange(k_cat, "b s (n d) -> b n s d", n=n_heads).float()
                     scale = 1.0 / math.sqrt(q.shape[-1])
                     logits = torch.matmul(q, k.transpose(-2, -1)) * scale  # (B, H, Sa, Sk)

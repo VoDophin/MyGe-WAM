@@ -16,7 +16,29 @@ from openwam.model.video_backbone.wan.preprocess import preprocess_video as _pre
 from openwam.model.video_backbone.wan.preprocess import vae_output_to_video
 
 
+_CPU_PROMPT_CACHE: dict[tuple[int, str], tuple[Tensor, int]] = {}
+_CPU_PROMPT_CACHE_MAX = 1024
+
+
 def encode_text(prompts: list, *, tokenizer, text_encoder, device) -> Tuple[Tensor, Tensor]:
+    # Support optional CPU-offloaded text_encoder (--offload-text-encoder) while
+    # keeping exact same-device behavior when text_encoder lives on ``device``.
+    te_device = device
+    te_frozen = False
+    if isinstance(text_encoder, torch.nn.Module):
+        first_param = next(text_encoder.parameters(), None)
+        if first_param is not None:
+            te_device = first_param.device
+            te_frozen = not any(p.requires_grad for p in text_encoder.parameters())
+
+    # Fast CPU-RAM memoization for frozen offloaded UMT5-XXL (~11 GB saved, 0 ms/step after 1st hit).
+    if torch.device(te_device).type == "cpu" and te_frozen and isinstance(prompts, (list, tuple)):
+        te_id = id(text_encoder)
+        if all((te_id, str(p)) in _CPU_PROMPT_CACHE for p in prompts):
+            ctxs = [_CPU_PROMPT_CACHE[(te_id, str(p))][0] for p in prompts]
+            lens = [_CPU_PROMPT_CACHE[(te_id, str(p))][1] for p in prompts]
+            return torch.stack(ctxs, dim=0).to(device), torch.tensor(lens, dtype=torch.long, device=device)
+
     ids, mask = tokenizer(
         prompts,
         return_mask=True,
@@ -25,12 +47,24 @@ def encode_text(prompts: list, *, tokenizer, text_encoder, device) -> Tuple[Tens
         padding="max_length",
         truncation=True,
     )
-    ids = ids.to(device)
-    mask = mask.to(device)
+    ids = ids.to(te_device)
+    mask = mask.to(te_device)
     seq_lens = mask.gt(0).sum(dim=1).long()
-    context = text_encoder(ids, mask)
+    with torch.no_grad() if te_frozen else torch.enable_grad():
+        context = text_encoder(ids, mask)
     for i, v in enumerate(seq_lens):
         context[i, v:] = 0
+
+    if torch.device(te_device).type == "cpu" and te_frozen and isinstance(prompts, (list, tuple)):
+        te_id = id(text_encoder)
+        for i, p in enumerate(prompts):
+            if len(_CPU_PROMPT_CACHE) < _CPU_PROMPT_CACHE_MAX:
+                _CPU_PROMPT_CACHE[(te_id, str(p))] = (context[i].detach().cpu(), int(seq_lens[i].item()))
+
+    if context.device != torch.device(device):
+        context = context.to(device)
+    if seq_lens.device != torch.device(device):
+        seq_lens = seq_lens.to(device)
     return context, seq_lens
 
 

@@ -408,6 +408,7 @@ class DualSystemMoTDriver:
         use_gradient_checkpointing_offload: bool = False,
         depth_group: Optional["DepthGroupSpec"] = None,
         depth_group_collector: Optional[dict] = None,
+        collect_aux_readouts: bool = True,
         action_aux_gate_alphas: Optional[Tensor] = None,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Run the full per-layer loop over both modalities.
@@ -454,7 +455,7 @@ class DualSystemMoTDriver:
         readout_layers: frozenset[int] = frozenset()
         if depth_group is not None:
             s_3d = int(depth_group.num_query_tokens)
-            if depth_group_collector is None:
+            if collect_aux_readouts and depth_group_collector is None:
                 raise ValueError(
                     "DualSystemMoTDriver: depth_group mode requires a caller-owned `depth_group_collector` dict."
                 )
@@ -464,13 +465,14 @@ class DualSystemMoTDriver:
                     f"[video | 3D] = {s_video + s_3d} tokens, got {vstate.hidden_states.shape[1]}. "
                     "Was inject_depth_group_tokens called before run_joint_loop?"
                 )
-            readout_layers = frozenset(int(layer) for layer in depth_group.readout_layers)
-            unknown = [layer for layer in readout_layers if not 0 <= layer < self.num_layers]
-            if unknown:
-                raise ValueError(
-                    f"DualSystemMoTDriver: depth-group readout layers {sorted(unknown)} fall outside "
-                    f"the trunk's {self.num_layers} layers."
-                )
+            if collect_aux_readouts:
+                readout_layers = frozenset(int(layer) for layer in depth_group.readout_layers)
+                unknown = [layer for layer in readout_layers if not 0 <= layer < self.num_layers]
+                if unknown:
+                    raise ValueError(
+                        f"DualSystemMoTDriver: depth-group readout layers {sorted(unknown)} fall outside "
+                        f"the trunk's {self.num_layers} layers."
+                    )
             attn_mask = build_depth_group_attention_mask(
                 self.vb,
                 s_video_first=tokens_per_frame,
@@ -480,6 +482,8 @@ class DualSystemMoTDriver:
                 video_tokens_per_frame=tokens_per_frame,
                 device=device,
                 aux_sees_action=bool(getattr(depth_group, "aux_sees_action", True)),
+                action_sees_future_video=bool(getattr(depth_group, "action_sees_future_video", False)),
+                future_video_sees_aux=bool(getattr(depth_group, "future_video_sees_aux", True)),
             )
         else:
             attn_mask = self._build_attention_mask(
@@ -614,6 +618,10 @@ class DualSystemMoTDriver:
             if k_v.dtype != q_a.dtype:
                 k_v = k_v.to(dtype=q_a.dtype)
                 v_v = v_v.to(dtype=q_a.dtype)
+            # P07 Batched Best-of-K: zero-copy expand single-observation KV cache (B=1) to K action candidates!
+            if k_v.shape[0] == 1 and q_a.shape[0] > 1:
+                k_v = k_v.expand(q_a.shape[0], -1, -1)
+                v_v = v_v.expand(q_a.shape[0], -1, -1)
             if kv_cache.s_aux > 0 and layer_id < kv_cache.aux_injection_start_layer:
                 # P08 early layer: skip all cached aux keys for ActionDiT (exact match with early_attn_mask)
                 k_base = torch.cat([k_v[:, :aux_col_start], k_a], dim=1)

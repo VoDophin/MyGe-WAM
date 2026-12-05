@@ -163,3 +163,98 @@ def test_torch_flamingo_mot_exact_zero_shock_gradckpt_and_generate_kv_if_availab
     )
     gen_err = float(np.max(np.abs(res_full["actions"] - res_kv["actions"])))
     assert gen_err < 1e-5, f"generate() P07 KV-prefill diverged: max_err={gen_err}"
+
+
+def test_action_sees_future_video_mutual_mask_preservation() -> None:
+    mask_txt = (REPO_ROOT / "openwam/model/architectures/utils/mask_modes.py").read_text(encoding="utf-8")
+    assert "action_sees_future_video: bool = False" in mask_txt
+    assert "mask[a_start:a_end, first:s_video] = True" in mask_txt
+    assert "mask[first:s_video, a_start:a_end] = True" in mask_txt
+    try:
+        import torch
+    except ImportError:
+        return
+    from openwam.model.architectures.utils.mask_modes import build_depth_group_attention_mask
+    from tests.test_depth_group_first_frame import _RecordingBackbone
+
+    vb = _RecordingBackbone(dim=64, num_layers=2, num_heads=4)
+    m_iso = build_depth_group_attention_mask(
+        vb,
+        s_video_first=12,
+        s_video_future=24,
+        s_3d=8,
+        s_action=6,
+        video_tokens_per_frame=12,
+        device=torch.device("cpu"),
+        aux_sees_action=False,
+        action_sees_future_video=False,
+    )
+    m_mut = build_depth_group_attention_mask(
+        vb,
+        s_video_first=12,
+        s_video_future=24,
+        s_3d=8,
+        s_action=6,
+        video_tokens_per_frame=12,
+        device=torch.device("cpu"),
+        aux_sees_action=False,
+        action_sees_future_video=True,
+    )
+    a_start = 12 + 24 + 8
+    assert not bool(m_iso[a_start:, 12:36].any())
+    assert not bool(m_iso[12:36, a_start:].any())
+    assert bool(m_mut[a_start:, 12:36].all())
+    assert bool(m_mut[12:36, a_start:].all())
+    assert not bool(m_mut[:12, a_start:].any())  # first frame stays causal!
+
+
+def test_eval_aux_compile_opt_in_and_no_collector_parity() -> None:
+    """Opt-in allow_aux_eval_compile preserves R1 default-off and bit-exact eval parity."""
+    mot_txt = (REPO_ROOT / "openwam/model/architectures/dual_system/mot_driver.py").read_text(encoding="utf-8")
+    jsa_txt = (REPO_ROOT / "openwam/model/architectures/dual_system/joint_self_attn.py").read_text(encoding="utf-8")
+    assert "collect_aux_readouts: bool = True" in mot_txt
+    assert "allow_aux_eval_compile" in jsa_txt
+    assert "_compiled_mot_run_joint_loop_aux" in jsa_txt
+    try:
+        import torch
+    except ImportError:
+        return
+
+    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec, inject_depth_group_tokens
+    from openwam.model.architectures.dual_system.mot_driver import DualSystemMoTDriver
+    from tests.test_depth_group_first_frame import _RecordingBackbone
+
+    torch.manual_seed(7)
+    vb = _RecordingBackbone(dim=64, num_layers=2, num_heads=4)
+    ab = _TinyActionDiT(dim=64, num_layers=2, num_heads=4)
+    driver = DualSystemMoTDriver(vb, ab)
+    spec = DepthGroupSpec(
+        enable=True,
+        num_query_tokens=8,
+        readout_layers=(1,),
+        timestep_mode="inherit",
+        aux_sees_action=False,
+        action_sees_future_video=True,
+        future_video_sees_aux=False,
+    )
+    latents = torch.randn(1, 4, 2, 3, 4)
+    timestep = torch.tensor([500.0])
+    aux_tokens = torch.randn(1, 8, 64)
+    noisy_actions = torch.randn(1, 6, 14)
+    gate_alphas = torch.tensor([0.05, 0.12])
+
+    v1 = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
+    a1 = ab.prepare_state(noisy_actions, timestep)
+    collector = {}
+    v1_out, a1_out = driver.run_joint_loop(
+        v1, a1, depth_group=spec, depth_group_collector=collector, collect_aux_readouts=True, action_aux_gate_alphas=gate_alphas
+    )
+    assert 1 in collector
+
+    v2 = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
+    a2 = ab.prepare_state(noisy_actions, timestep)
+    v2_out, a2_out = driver.run_joint_loop(
+        v2, a2, depth_group=spec, depth_group_collector=None, collect_aux_readouts=False, action_aux_gate_alphas=gate_alphas
+    )
+    assert torch.allclose(v1_out.hidden_states, v2_out.hidden_states, atol=0.0, rtol=0.0)
+    assert torch.allclose(a1_out.payload.x_action, a2_out.payload.x_action, atol=0.0, rtol=0.0)

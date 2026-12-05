@@ -92,3 +92,51 @@ def test_torch_warmstart_from_b0_and_grad_checkpointing_if_available(tmp_path: P
     assert gemo.gemo_group_stream.aux_gate.alpha.grad is not None
     assert gemo.gemo_group_stream.depth_readout.heads[-1].weight.grad.abs().sum() > 0
     assert gemo.gemo_group_stream.flow_readout.heads[-1].weight.grad.abs().sum() > 0
+
+
+def test_build_training_pipeline_components_warmstart_fastpath(monkeypatch, tmp_path):
+    """Verify build_training_pipeline uses config components directly when finetune_ckpt_path is set."""
+    from omegaconf import OmegaConf
+
+    from openwam.model.video_backbone.wan import loader as wan_loader
+    from openwam.model.video_backbone.wan import pipeline_builder
+
+    ckpt_dir = tmp_path / "B0"
+    ckpt_dir.mkdir()
+    ckpt_file = ckpt_dir / "checkpoint_step_14000.safetensors"
+    ckpt_file.write_bytes(b"stub")
+
+    captured = {}
+
+    def _fake_build_holder(components, *, tokenizer=None, device="cpu", ckpt_dir=None, model_path=None, skip_native_vae=False):
+        captured["components"] = components
+        captured["tokenizer"] = tokenizer
+        captured["device"] = device
+        captured["ckpt_dir"] = ckpt_dir
+        return wan_loader.new_components(device=device)
+
+    monkeypatch.setattr(wan_loader, "build_holder_from_components", _fake_build_holder)
+
+    cfg = OmegaConf.create(
+        {
+            "training": {
+                "initialize_model_on_cpu": True,
+                "use_gradient_checkpointing": False,
+                "finetune_ckpt_path": str(ckpt_file),
+            },
+            "model": {
+                "video_backbone": {
+                    "name": "wan22_ti2v_5b",
+                    "model_path": str(tmp_path),
+                    "components": [{"attr": "dit", "model_class": "fake.WanModel", "extra_kwargs": {}}],
+                    "tokenizer": {"class": "fake.Tok", "subdir": "tokenizer/google/umt5-xxl"},
+                }
+            },
+        }
+    )
+
+    pipe = pipeline_builder.build_training_pipeline(cfg)
+    assert pipe is not None
+    assert captured["device"] == "cpu"
+    assert captured["ckpt_dir"] == str(ckpt_dir)
+    assert captured["components"][0]["attr"] == "dit"

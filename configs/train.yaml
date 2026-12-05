@@ -43,6 +43,8 @@ training:
   use_gradient_checkpointing_offload: false  # Offload checkpointed activations to CPU
   initialize_model_on_cpu: false         # Load model on CPU, let DeepSpeed move to GPU
   offload_optimizer_device: none         # DeepSpeed ZeRO optimizer-state offload: none / cpu
+  offload_text_encoder: false            # Opt-in: move frozen UMT5-XXL (~11 GB) to CPU after prepare() for 32 GB GPUs
+  freeze_video_dit_weights_only: false   # Opt-in: lock 5B video DiT weights (requires_grad=False) while keeping grad flow for aux queries & ActionDiT
 
   # --- Loss weights ---
   lambda_video: 1.0               # Video flow-matching loss weight

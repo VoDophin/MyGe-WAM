@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import math
+import sys
 import types
 from pathlib import Path
 
@@ -14,6 +15,7 @@ def _load_mod(name: str, rel: str):
     spec = importlib.util.spec_from_file_location(name, str(_REPO_ROOT / rel))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 

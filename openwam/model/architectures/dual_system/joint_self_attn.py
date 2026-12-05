@@ -64,6 +64,8 @@ from openwam.model.architectures.registry import register_architecture
 from openwam.model.architectures.utils.common import resolve_bridge_layers
 from openwam.model.architectures.utils.mask_modes import ACTION_SEES_VIDEO
 from openwam.model.compile_options import (
+    as_bool,
+    cfg_get,
     compile_enabled,
     section_enabled,
     self_attn_compile_cfg,
@@ -104,6 +106,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         self._mot_driver: DualSystemMoTDriver | None = None
         self._mot_driver_kwargs: dict = {}
         self._compiled_mot_run_joint_loop: Optional[Callable[..., Tuple[object, object]]] = None
+        self._compiled_mot_run_joint_loop_aux: Optional[Callable[..., Tuple[object, object]]] = None
         self.depth_group_spec: DepthGroupSpec | None = None
         self.depth_group_stream: DepthGroupStream | None = None
         self._depth_group_predictions: list[Tensor] | None = None
@@ -800,6 +803,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
 
         super().apply_compile_optimizations(compile_cfg)
         self._compiled_mot_run_joint_loop = None
+        self._compiled_mot_run_joint_loop_aux = None
         if not compile_enabled(compile_cfg, default=False, strict=True):
             return
 
@@ -811,16 +815,46 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             logger.warning("dual self-attn MoT compile requested before backbones are ready; running eager.")
             return
 
-        if (
-            getattr(self, "depth_group_spec", None) is not None
-            or getattr(self, "flow_group_spec", None) is not None
-            or getattr(self, "dino_group_spec", None) is not None
-            or getattr(self, "gemo_group_spec", None) is not None
-            or getattr(self, "vjepa_group_spec", None) is not None
-        ):
+        aux_spec, _ = self._active_aux_spec_and_stream()
+        if aux_spec is not None:
+            allow_aux_eval = as_bool(
+                cfg_get(
+                    section,
+                    "allow_aux_eval_compile",
+                    cfg_get(compile_cfg, "allow_aux_eval_compile", False),
+                ),
+                default=False,
+            )
+            if not allow_aux_eval:
+                logger.info(
+                    "Aux representation stream is enabled: skipping MoT joint-loop torch.compile "
+                    "(per-layer aux readout collection runs eager)."
+                )
+                return
+            driver = self._mot_driver or self.build_mot_driver()
+
+            def _run_joint_loop_aux(vstate, astate, action_aux_gate_alphas):
+                return driver.run_joint_loop(
+                    vstate,
+                    astate,
+                    use_gradient_checkpointing=False,
+                    use_gradient_checkpointing_offload=False,
+                    depth_group=aux_spec,
+                    depth_group_collector=None,
+                    collect_aux_readouts=False,
+                    action_aux_gate_alphas=action_aux_gate_alphas,
+                )
+
+            kwargs = torch_compile_kwargs(section, default_mode="reduce-overhead")
+            try:
+                self._compiled_mot_run_joint_loop_aux = torch.compile(_run_joint_loop_aux, **kwargs)
+            except Exception as exc:  # pragma: no cover - defensive setup fallback
+                self._compiled_mot_run_joint_loop_aux = None
+                logger.warning("dual self-attn aux-eval MoT torch.compile setup failed; running eager: %s", exc)
+                return
             logger.info(
-                "Aux representation stream is enabled: skipping MoT joint-loop torch.compile "
-                "(per-layer aux readout collection runs eager)."
+                "Enabled dual self-attn aux-eval MoT compile (collect_aux_readouts=False in eval) with kwargs=%s",
+                kwargs,
             )
             return
 
@@ -1022,7 +1056,31 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         action_aux_gate_alphas = (
             getattr(aux_stream, "action_aux_gate_alpha", None) if aux_stream is not None else None
         )
-        if compiled_loop is not None and not use_gradient_checkpointing and not use_gradient_checkpointing_offload:
+        compiled_aux_loop = getattr(self, "_compiled_mot_run_joint_loop_aux", None)
+        used_compiled_aux = False
+        if (
+            depth_group is not None
+            and compiled_aux_loop is not None
+            and not self.training
+            and not use_gradient_checkpointing
+            and not use_gradient_checkpointing_offload
+        ):
+            try:
+                vstate, astate = compiled_aux_loop(vstate, astate, action_aux_gate_alphas)
+                used_compiled_aux = True
+            except Exception as exc:
+                self._compiled_mot_run_joint_loop_aux = None
+                logger.warning("dual self-attn aux-eval compiled MoT loop failed; falling back to eager: %s", exc)
+                vstate, astate = driver.run_joint_loop(
+                    vstate,
+                    astate,
+                    use_gradient_checkpointing=use_gradient_checkpointing,
+                    use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
+                    depth_group=depth_group,
+                    depth_group_collector=depth_group_collector,
+                    action_aux_gate_alphas=action_aux_gate_alphas,
+                )
+        elif compiled_loop is not None and not use_gradient_checkpointing and not use_gradient_checkpointing_offload:
             try:
                 vstate, astate = compiled_loop(vstate, astate)
             except Exception as exc:
@@ -1050,17 +1108,18 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
 
         # --- Aux stream: project the collected features, then strip the block
         if depth_group is not None and aux_stream is not None:
-            predictions = aux_stream.predict(depth_group_collector or {})
-            if aux_is_flow:
-                self._flow_group_predictions = predictions
-            elif aux_is_dino:
-                self._dino_group_predictions = predictions
-            elif aux_is_gemo:
-                self._gemo_group_predictions = predictions
-            elif aux_is_vjepa:
-                self._vjepa_group_predictions = predictions
-            else:
-                self._depth_group_predictions = predictions
+            if not used_compiled_aux:
+                predictions = aux_stream.predict(depth_group_collector or {})
+                if aux_is_flow:
+                    self._flow_group_predictions = predictions
+                elif aux_is_dino:
+                    self._dino_group_predictions = predictions
+                elif aux_is_gemo:
+                    self._gemo_group_predictions = predictions
+                elif aux_is_vjepa:
+                    self._vjepa_group_predictions = predictions
+                else:
+                    self._depth_group_predictions = predictions
             vstate, _ = extract_depth_group_tokens(vstate, depth_group.num_query_tokens)
 
         return vb.finalize(vstate), ab.extract_prediction(astate)
@@ -1188,6 +1247,14 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             sl = pi["seq_lens"].to(device=action_context.device)
             positions = torch.arange(action_context.shape[1], device=action_context.device)
             action_context_mask = positions.unsqueeze(0) < sl.unsqueeze(1)
+        # P07 Batched Best-of-K: broadcast B=1 text/proprio context to match K batched action candidates
+        bsz_a = noisy_actions.shape[0]
+        if action_context is not None and action_context.shape[0] == 1 and bsz_a > 1:
+            action_context = action_context.expand(bsz_a, -1, -1)
+        if action_context_mask is not None and action_context_mask.shape[0] == 1 and bsz_a > 1:
+            action_context_mask = action_context_mask.expand(bsz_a, -1)
+        if action_timestep.shape[0] == 1 and bsz_a > 1:
+            action_timestep = action_timestep.expand(bsz_a)
 
         astate = ab.prepare_state(
             noisy_actions,

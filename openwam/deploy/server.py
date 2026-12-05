@@ -519,6 +519,20 @@ def _build_argparser() -> argparse.ArgumentParser:
         help="Enable P07 exact 1-pass Aux-KV Prefill fast inference: true or false.",
     )
     parser.add_argument(
+        "--best-of-k",
+        type=int,
+        default=None,
+        dest="best_of_k",
+        help="Override optimization.best_of_k (>=1; >1 enables P04+P07 Batched Best-of-K sampling).",
+    )
+    parser.add_argument(
+        "--offload-text-encoder",
+        type=_normalize_compile_enabled_arg,
+        default=None,
+        dest="offload_text_encoder",
+        help="Offload text_encoder to CPU after loading (saves ~11 GB VRAM; true or false).",
+    )
+    parser.add_argument(
         "--inference-mode",
         choices=("sync", "async"),
         default=None,
@@ -649,6 +663,12 @@ def resolve_deploy_args(args):
     _apply_compile_enabled_override(cfg, args.compile_enabled)
     if getattr(args, "aux_kv_prefill", None) is not None:
         OmegaConf.update(cfg, "optimization.aux_kv_prefill", args.aux_kv_prefill, merge=False)
+    if getattr(args, "best_of_k", None) is not None:
+        if int(args.best_of_k) < 1:
+            raise ValueError(f"--best-of-k must be >= 1, got {args.best_of_k}")
+        OmegaConf.update(cfg, "optimization.best_of_k", int(args.best_of_k), merge=False)
+    if getattr(args, "offload_text_encoder", None) is not None:
+        OmegaConf.update(cfg, "optimization.offload_text_encoder", args.offload_text_encoder, merge=False)
 
     # Checkpoint dir: CLI --ckpt-dir > checkpoint_path in the deploy yaml.
     ckpt_dir = args.ckpt_dir

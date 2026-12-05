@@ -2027,6 +2027,221 @@ class BaseWAMArchitecture(ABC, nn.Module):
 
         return {"video": video_frames, "actions": actions}
 
+    @torch.no_grad()
+    def generate_best_of_k(
+        self,
+        schedule,
+        prompt: str,
+        *,
+        num_candidates: int = 4,
+        vace_video=None,
+        first_frame_image=None,
+        num_frames: int = 49,
+        action_num_frames: Optional[int] = None,
+        height: int = 384,
+        width: int = 320,
+        seed: int = 42,
+        tiled: bool = True,
+        input_video_latents: Optional[Tensor] = None,
+        num_inference_steps: int = 50,
+        shift: float = 5.0,
+        dit_cache=None,
+        decode_video: bool = False,
+        profile: bool = False,
+        vace_cache: Optional[dict] = None,
+        prompt_embed_cache: Optional[dict] = None,
+        proprio: Optional[Tensor] = None,
+        cfg_scale: float = 1.0,
+        cfg_merge: bool = False,
+        active_action_mask: Optional[Tensor] = None,
+        use_aux_kv_prefill: bool = False,
+        **extra_pipeline_inputs: Any,
+    ) -> dict:
+        """Sample ``K`` candidate action chunks and select the consensus Best-of-K chunk (P04 + P07).
+
+        When ``num_candidates <= 1`` this delegates directly to :meth:`generate` (R1).
+        When ``use_aux_kv_prefill=True`` (and ``cfg_scale == 1.0``, ``not decode_video``),
+        the 5B video+aux trunk runs **ONCE** (`B=1`), its KV cache is zero-copy expanded
+        to batch size ``K``, and all ``K`` candidate action trajectories are denoised in
+        parallel (`72x` fewer 5B trunk token-forwards for `K=4` vs vanilla B0 Best-of-4!).
+        """
+        k_cand = int(num_candidates)
+        if k_cand <= 1:
+            return self.generate(
+                schedule,
+                prompt,
+                vace_video=vace_video,
+                first_frame_image=first_frame_image,
+                num_frames=num_frames,
+                action_num_frames=action_num_frames,
+                height=height,
+                width=width,
+                seed=seed,
+                tiled=tiled,
+                input_video_latents=input_video_latents,
+                num_inference_steps=num_inference_steps,
+                shift=shift,
+                dit_cache=dit_cache,
+                decode_video=decode_video,
+                profile=profile,
+                vace_cache=vace_cache,
+                prompt_embed_cache=prompt_embed_cache,
+                proprio=proprio,
+                cfg_scale=cfg_scale,
+                cfg_merge=cfg_merge,
+                active_action_mask=active_action_mask,
+                use_aux_kv_prefill=use_aux_kv_prefill,
+                **extra_pipeline_inputs,
+            )
+
+        from openwam.model.architectures.dual_system.aux_verifier import score_action_medoid_consistency_pure
+
+        # Fast Batched P07 KV-Prefill path: 1 trunk forward + batched B=K ActionDiT denoising
+        if use_aux_kv_prefill and float(cfg_scale) == 1.0 and not decode_video and hasattr(self, "prefill_aux_kv"):
+            self.eval()
+            vb = self.video_backbone
+            device = self.device
+            dtype = self.dtype
+            act_nf = int(action_num_frames if action_num_frames is not None else num_frames)
+
+            inputs_shared = vb.preprocess_input_for_inference(
+                prompt=prompt,
+                vace_video=vace_video,
+                first_frame_image=first_frame_image,
+                num_frames=num_frames,
+                height=height,
+                width=width,
+                seed=seed,
+                num_inference_steps=num_inference_steps,
+                shift=shift,
+                tiled=tiled,
+                vace_cache=vace_cache,
+                prompt_embed_cache=prompt_embed_cache,
+                cfg_scale=cfg_scale,
+                cfg_merge=cfg_merge,
+            )
+            if input_video_latents is not None:
+                inputs_shared["latents"] = input_video_latents
+            for key, value in extra_pipeline_inputs.items():
+                if value is not None:
+                    inputs_shared[key] = value
+            ref_latents = inputs_shared.get("first_frame_latents")
+            if ref_latents is not None:
+                latents = inputs_shared["latents"].clone()
+                latents[:, :, : ref_latents.shape[2]] = ref_latents
+                inputs_shared["latents"] = latents
+            if self.uses_proprioception:
+                if proprio is None:
+                    raise ValueError("use_proprioception=True requires `proprio` during generation.")
+                inputs_shared["proprio"] = proprio.to(device=device, dtype=dtype)
+
+            kv_inputs = dict(inputs_shared)
+            kv_inputs.pop("proprio", None)
+            kv_inputs["timestep"] = torch.zeros((1,), dtype=dtype, device=device)
+            aux_kv_cache = self.prefill_aux_kv(proprio=proprio, **kv_inputs)
+
+            # Build K distinct per-seed initial action noises matching serial generate(seed=seed+k)
+            action_latents = torch.cat(
+                [
+                    torch.randn(
+                        1,
+                        act_nf - 1,
+                        self.action_dim,
+                        device=device,
+                        dtype=dtype,
+                        generator=torch.Generator(device=device).manual_seed(int(seed) + idx),
+                    )
+                    for idx in range(k_cand)
+                ],
+                dim=0,
+            )
+
+            inactive_action_noise = None
+            inactive_action_dims = self._resolve_inactive_action_dims(active_action_mask, device)
+            num_train_ts_a = float(self.action_scheduler.num_train_timesteps)
+
+            for i in range(len(schedule) - 1):
+                _t_v, t_a = schedule[i]
+                _t_v_next, t_a_next = schedule[i + 1]
+                sigma_a = t_a / num_train_ts_a
+                sigma_a_next = t_a_next / num_train_ts_a
+                if sigma_a == sigma_a_next:
+                    continue
+                a_timestep = torch.full((k_cand,), t_a, dtype=dtype, device=device)
+                action_noise_pred = self.forward_action_with_kv_cache(
+                    action_latents,
+                    a_timestep,
+                    aux_kv_cache,
+                    proprio=proprio,
+                    context=inputs_shared.get("context"),
+                    context_mask=inputs_shared.get("context_mask"),
+                    seq_lens=inputs_shared.get("seq_lens"),
+                )
+                if inactive_action_dims is not None and inactive_action_noise is None:
+                    sigma_a_f = float(sigma_a)
+                    if sigma_a_f <= 0.0:
+                        raise ValueError("Cannot initialize inactive action noise from a non-positive sigma.")
+                    inactive_action_noise = action_latents[..., inactive_action_dims].detach().clone() / sigma_a_f
+                action_latents = self.action_scheduler.flow_step(
+                    action_noise_pred, sigma_a, sigma_a_next, action_latents
+                )
+                if inactive_action_dims is not None:
+                    action_latents[..., inactive_action_dims] = inactive_action_noise * float(sigma_a_next)
+
+            normalizer = getattr(self, "normalizer", None)
+            candidates_np = []
+            for idx in range(k_cand):
+                act_i = action_latents[idx].float().cpu().numpy()
+                if normalizer is not None:
+                    act_i = normalizer.unnormalize(act_i)
+                candidates_np.append(act_i)
+            batched_used = True
+        else:
+            candidates_np = []
+            for idx in range(k_cand):
+                out_i = self.generate(
+                    schedule,
+                    prompt,
+                    vace_video=vace_video,
+                    first_frame_image=first_frame_image,
+                    num_frames=num_frames,
+                    action_num_frames=action_num_frames,
+                    height=height,
+                    width=width,
+                    seed=int(seed) + idx,
+                    tiled=tiled,
+                    input_video_latents=input_video_latents,
+                    num_inference_steps=num_inference_steps,
+                    shift=shift,
+                    dit_cache=dit_cache,
+                    decode_video=decode_video,
+                    profile=profile,
+                    vace_cache=vace_cache,
+                    prompt_embed_cache=prompt_embed_cache,
+                    proprio=proprio,
+                    cfg_scale=cfg_scale,
+                    cfg_merge=cfg_merge,
+                    active_action_mask=active_action_mask,
+                    use_aux_kv_prefill=False,
+                    **extra_pipeline_inputs,
+                )
+                candidates_np.append(out_i["actions"])
+            batched_used = False
+
+        medoid_scores = score_action_medoid_consistency_pure([c.reshape(-1).tolist() for c in candidates_np])
+        best_idx = max(range(k_cand), key=lambda idx: medoid_scores[idx])
+        return {
+            "video": None,
+            "actions": candidates_np[best_idx],
+            "best_of_k": {
+                "num_candidates": k_cand,
+                "best_idx": best_idx,
+                "best_seed": int(seed) + best_idx,
+                "medoid_scores": [round(float(s), 6) for s in medoid_scores],
+                "batched_kv_prefill": batched_used,
+            },
+        }
+
     # --- §15: Classifier-Free Guidance helpers (inference-time) ---
 
     def _forward_with_cfg(

@@ -60,6 +60,8 @@ def main() -> int:
         "openwam/model/video_backbone/dinov3_teacher_port.py",
         "openwam/model/video_backbone/multiview_canvas.py",
         "openwam/model/video_backbone/wan/action_tokens.py",
+        "openwam/model/video_backbone/wan/encode.py",
+        "openwam/model/video_backbone/wan/pipeline_builder.py",
         "openwam/model/video_backbone/wan/spatial_query_rope.py",
         "openwam/deploy/engine.py",
         "openwam/deploy/server.py",
@@ -83,6 +85,8 @@ def main() -> int:
         "scripts/run_mechanism_micro_experiments.py",
         "scripts/run_wu4_experiments.py",
         "scripts/run_wu5_experiments.py",
+        "scripts/run_wu6_experiments.py",
+        "scripts/run_wu7_experiments.py",
         "scripts/run_colab_cuda_benchmarks.py",
         "scripts/stage1_watchdog.py",
         "scripts/verify_local.py",
@@ -94,6 +98,8 @@ def main() -> int:
         "tests/test_flamingo_mot_gate_and_generate_kv.py",
         "tests/test_p08_layer_selective_and_deploy_kv.py",
         "tests/test_optimizer_aux_groups_and_telemetry.py",
+        "tests/test_wu6_probe_batched_bestofk_calibrator.py",
+        "tests/test_wu7_deploy_bestofk_and_async_kv.py",
         "tests/test_multiview_canvas.py",
         "tests/test_spatial_3d_rope.py",
         "tests/test_gemo_group.py",
@@ -332,7 +338,13 @@ def main() -> int:
     t_opt.test_build_trainable_parameters_separates_aux_lr_and_zero_wd_gates()
     t_opt.test_collect_aux_gate_telemetry_pure_python()
     t_opt.test_gemo_loss_balancer_state_dict_resume_continuity()
-    print("[PASS] Wave B + W7..W14 audit, E2E pipeline, warmstart, P06/P07/P08/Flamingo-MoT, deploy KV, opt-groups, EMA resume, telemetry & PR hygiene: 31/31 tests")
+    import tests.test_wu6_probe_batched_bestofk_calibrator as t_wu6
+
+    t_wu6.test_p07_batched_best_of_4_achieves_72x_trunk_reduction_and_medoid_rejects_outlier()
+    import tests.test_wu7_deploy_bestofk_and_async_kv as t_wu7
+
+    t_wu7.test_deploy_config_and_server_expose_best_of_k()
+    print("[PASS] Wave B + W7..W16 audit, E2E pipeline, warmstart, P06/P07/P08/Flamingo-MoT, Batched Best-of-K deploy & PR hygiene: 33/33 tests")
 
     # 6. Launcher & YAML P0 invariants
     train_sh = (REPO_ROOT / "train.sh").read_text(encoding="utf-8")
@@ -368,6 +380,7 @@ def main() -> int:
         "research/TASK_CONSTRAINTS.md",
         "research/EXPERIMENT_PLAN.md",
         "research/EXPERIMENT_LOG.md",
+        "research/UPSTREAM_DIFF_LOG.md",
         "research/ROADMAP.md",
         "research/LEDGER.md",
         "research/CONTEXT.md",
@@ -390,6 +403,14 @@ def main() -> int:
         "research/KNOWLEDGE_NOTES/06_frozen_vision_teachers_da3_cotracker3_dinov3_vjepa.md",
         "research/KNOWLEDGE_NOTES/07_optimizer_lr_schedules_and_warmstart_dynamics.md",
         "research/KNOWLEDGE_NOTES/08_end_to_end_code_walkthrough_and_faq.md",
+        "research/KNOWLEDGE_NOTES/09_test_time_scaling_batched_kv_and_causal_probing.md",
+        "research/KNOWLEDGE_NOTES/10_async_denoising_schedules_and_closed_loop_control.md",
+        "research/reports/rtx5090_gpu_verified.json",
+        "configs/experiment/robotwin_gemo_from_b0_5090.yaml",
+        "scripts/lyouyou_env.sh",
+        "scripts/run_lyouyou_stage0_shadow_eval.sh",
+        "scripts/lyouyou_download_robotwin50.sh",
+        "scripts/run_lyouyou_train_gemo_from_b0.sh",
         "research/PAPER_OUTLINE.md",
         "research/PAPER_DRAFT_SECTIONS.md",
         "research/paper/main.tex",

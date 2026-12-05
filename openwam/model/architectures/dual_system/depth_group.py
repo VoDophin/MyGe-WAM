@@ -404,6 +404,13 @@ class DepthGroupSpec:
     #: P08 opt-in: first MoT layer where ActionDiT attends to aux tokens (0 = legacy all layers;
     #: e.g. 14 = skip unsupervised early layers 0..13 to prevent noisy query pollution).
     aux_injection_start_layer: int = 0
+    #: Mutual-GeMo opt-in: when True (and future video frames are present), preserve B0's
+    #: mutual Action<->FutureVideo attention edges instead of severing them at Step 0.
+    action_sees_future_video: bool = False
+    #: Mutual-GeMo opt-in: whether future video frames attend ungated to aux tokens
+    #: (True = legacy; False = prevents 480 untrained aux tokens from diluting future
+    #: video Softmax at Step 0 when warm-starting from B0).
+    future_video_sees_aux: bool = True
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -688,6 +695,8 @@ def depth_group_spec_from_config(
         action_aux_residual_gate=bool(block.get("action_aux_residual_gate", False)),
         num_trunk_layers=int(num_trunk_layers or block.get("num_trunk_layers", 30)),
         aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
+        action_sees_future_video=bool(block.get("action_sees_future_video", False)),
+        future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
     )
 
 

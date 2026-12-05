@@ -96,7 +96,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Infer token counts for attention recorder (12x10=120 first-frame video tokens on 384x320 Wan2.2)
     s_aux = int(aux_spec.num_query_tokens)
     s_video_first = 120
-    s_video_future = 0 if getattr(aux_spec, "timestep_mode", "zero") == "zero" else 960
+    s_video_future = (
+        0
+        if (
+            getattr(aux_spec, "timestep_mode", "zero") == "zero"
+            or bool(getattr(aux_spec, "fast_inference_first_frame_only", False))
+        )
+        else 960
+    )
     s_action = 32
 
     # 1. Clean baseline run + attention mass recording

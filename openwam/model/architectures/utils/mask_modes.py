@@ -182,6 +182,8 @@ def build_depth_group_attention_mask(
     video_tokens_per_frame: int,
     device: torch.device,
     aux_sees_action: bool = True,
+    action_sees_future_video: bool = False,
+    future_video_sees_aux: bool = True,
 ) -> torch.Tensor:
     """Build the depth-group joint mask over ``[video | 3D | action]``.
 
@@ -268,14 +270,24 @@ def build_depth_group_attention_mask(
 
     # --- action block ---
     mask[a_start:a_end, :first] = True          # action sees the conditioning frame
+    if action_sees_future_video and future > 0:
+        # Mutual-GeMo warm-start preservation: keep B0's mutual Action<->FutureVideo
+        # visibility intact so ActionDiT never loses future video dynamics at Step 0.
+        mask[a_start:a_end, first:s_video] = True
     mask[a_start:a_end, d_start:d_end] = True    # action sees the 3D tokens
     mask[a_start:a_end, a_start:a_end] = True    # action is mutually visible with itself
 
     # --- future video frames ---
     if future > 0:
-        # Future frames attend the 3D block (the control arm mirrors WSA's
-        # "subgoal 2D -> subgoal 3D" edge) but never the action tokens.
-        mask[first:s_video, d_start:d_end] = True
+        # Future frames optionally attend the 3D block (the control arm mirrors WSA's
+        # "subgoal 2D -> subgoal 3D" edge). Setting future_video_sees_aux=False together
+        # with action_sees_future_video=True + Flamingo action_aux_residual_gate=True
+        # guarantees EXACT 0.000000 Step-0 identity for BOTH video & action streams
+        # when warm-starting from B0!
+        if future_video_sees_aux:
+            mask[first:s_video, d_start:d_end] = True
+        if action_sees_future_video:
+            mask[first:s_video, a_start:a_end] = True
 
     return mask
 

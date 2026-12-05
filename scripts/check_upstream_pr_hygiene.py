@@ -101,6 +101,7 @@ PR_SLICES: dict[str, tuple[str, ...]] = {
         "tests/test_flamingo_mot_gate_and_generate_kv.py",
         "tests/test_p08_layer_selective_and_deploy_kv.py",
         "tests/test_optimizer_aux_groups_and_telemetry.py",
+        "tests/test_wu6_probe_batched_bestofk_calibrator.py",
         "tests/test_deploy_aux_audit.py",
         "tests/test_scene_flow_and_schedule.py",
         "tests/test_temporal_geometry_and_latency.py",
@@ -108,6 +109,18 @@ PR_SLICES: dict[str, tuple[str, ...]] = {
         "tests/test_analyze_libero_plus_repr.py",
         "tests/test_warmstart_aux_and_gradckpt.py",
         "tests/test_paper_pipeline_e2e.py",
+    ),
+    "pr4_deploy_and_train_infra": (
+        "openwam/deploy/engine.py",
+        "openwam/deploy/server.py",
+        "openwam/model/video_backbone/wan/encode.py",
+        "openwam/model/video_backbone/wan/pipeline_builder.py",
+        "openwam/train/openwam_trainer.py",
+        "openwam/train/utils/ckpt_model_loader.py",
+        "openwam/train/utils/optimizer_groups.py",
+        "openwam/train/utils/training_utils.py",
+        "configs/deploy.yaml",
+        "tests/test_wu7_deploy_bestofk_and_async_kv.py",
     ),
 }
 

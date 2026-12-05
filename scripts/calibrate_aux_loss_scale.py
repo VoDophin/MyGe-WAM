@@ -101,7 +101,14 @@ def _l2_grad_norm(grads: Iterable) -> float:
 
 
 def measure_step0_trunk_grad_norms(architecture, batches: Sequence[dict], *, loss_kwargs: dict) -> tuple[list[float], list[float]]:
-    """Measure per-batch trunk L2 grad norm separately for action loss vs aux loss."""
+    """Measure per-batch trunk L2 grad norm separately for action loss vs aux loss.
+
+    Uses identical per-batch RNG seeding on ``L_action`` vs ``L_action + L_aux``
+    and computes exact gradient difference ``g_aux = g_total - g_action``. This
+    keeps ``noisy_actions`` active in the MoT joint forward (required by all 5
+    aux streams in ``DualSystemSelfAttnArchitecture``) while isolating the exact
+    auxiliary gradient vector to machine precision.
+    """
     import torch
 
     trunk_params = [p for p in architecture.video_backbone.parameters() if p.requires_grad]
@@ -112,28 +119,41 @@ def measure_step0_trunk_grad_norms(architecture, batches: Sequence[dict], *, los
     aux_norms: list[float] = []
 
     architecture.train()
-    for raw_batch in batches:
-        inputs = architecture.prepare_inputs(raw_batch)
+    for batch_idx, raw_batch in enumerate(batches):
+        inputs = architecture.prepare_inputs(raw_batch) if not isinstance(raw_batch, dict) or "input_latents" not in raw_batch else raw_batch
+        step_seed = 10000 + batch_idx
+
+        # Pass 1: action-only loss on the shared MoT forward (all aux & video lambdas zeroed)
         architecture.zero_grad(set_to_none=True)
-
-        # Forward once with full loss dict, then differentiate action & aux terms separately
-        out = architecture.compute_loss(**inputs, **loss_kwargs)
-
-        # Retrieve differentiable terms: compute_loss detaches logged scalars, so re-evaluate
-        # total vs action-only via two clean autograd passes on the same prepared batch.
-        del out
-        architecture.zero_grad(set_to_none=True)
-
+        torch.manual_seed(step_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(step_seed)
         action_only_kw = dict(loss_kwargs)
-        action_only_kw.update(lambda_video=0.0, lambda_3d=0.0, lambda_flow=0.0, lambda_dino=0.0)
+        action_only_kw.update(
+            lambda_video=0.0,
+            lambda_3d=0.0,
+            lambda_flow=0.0,
+            lambda_dino=0.0,
+            lambda_gemo=0.0,
+            lambda_vjepa=0.0,
+        )
         res_action = architecture.compute_loss(**dict(inputs), **action_only_kw)
         g_act = torch.autograd.grad(res_action["loss"], trunk_params, allow_unused=True)
         action_norms.append(_l2_grad_norm(g_act))
 
-        aux_only_kw = dict(loss_kwargs)
-        aux_only_kw.update(lambda_video=0.0, lambda_action=0.0)
-        res_aux = architecture.compute_loss(**dict(inputs), **aux_only_kw)
-        g_aux = torch.autograd.grad(res_aux["loss"], trunk_params, allow_unused=True)
+        # Pass 2: action + aux loss under identical RNG seed -> exact g_aux = g_total - g_act
+        architecture.zero_grad(set_to_none=True)
+        torch.manual_seed(step_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(step_seed)
+        joint_kw = dict(loss_kwargs)
+        joint_kw["lambda_video"] = 0.0
+        res_joint = architecture.compute_loss(**dict(inputs), **joint_kw)
+        g_joint = torch.autograd.grad(res_joint["loss"], trunk_params, allow_unused=True)
+        g_aux = [
+            (gj - ga) if (gj is not None and ga is not None) else (gj if gj is not None else None)
+            for gj, ga in zip(g_joint, g_act)
+        ]
         aux_norms.append(_l2_grad_norm(g_aux))
 
     return action_norms, aux_norms
@@ -176,10 +196,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         lambda_3d=float(getattr(t, "lambda_3d", 0.0) or 0.0),
         lambda_flow=float(getattr(t, "lambda_flow", 0.0) or 0.0),
         lambda_dino=float(getattr(t, "lambda_dino", 0.0) or 0.0),
+        lambda_gemo=float(getattr(t, "lambda_gemo", 0.0) or 0.0),
+        lambda_vjepa=float(getattr(t, "lambda_vjepa", 0.0) or 0.0),
     )
 
     current_scale = 1.0
-    for attr in ("flow_group_spec", "dino_group_spec"):
+    for attr in ("flow_group_spec", "dino_group_spec", "gemo_group_spec", "vjepa_group_spec"):
         spec = getattr(arch, attr, None)
         if spec is not None:
             current_scale = float(getattr(spec, "loss_scale", 1.0))

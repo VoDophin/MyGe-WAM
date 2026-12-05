@@ -219,6 +219,25 @@ class JointInferenceEngine(BaseInferenceEngine):
         self._aux_kv_prefill = bool(getattr(optimization, "aux_kv_prefill", False)) if optimization else False
         if self._aux_kv_prefill:
             logger.info("P07 exact 1-pass Aux-KV Prefill enabled via deploy config")
+        self._best_of_k = int(getattr(optimization, "best_of_k", 1) or 1) if optimization else 1
+        if self._best_of_k < 1:
+            raise ValueError(f"optimization.best_of_k must be >= 1, got {self._best_of_k}")
+        if self._best_of_k > 1:
+            logger.info("P04+P07 Best-of-K test-time sampling enabled (K=%d, kv_prefill=%s)", self._best_of_k, self._aux_kv_prefill)
+
+        # Optional text-encoder CPU offload (frees ~11 GB VRAM for UMT5-XXL on 32 GB GPUs;
+        # prompt_embed_cache ensures text encoding only runs once per unique prompt).
+        self._offload_text_encoder = (
+            bool(getattr(optimization, "offload_text_encoder", False)) if optimization else False
+        )
+        if self._offload_text_encoder:
+            vb = getattr(self.architecture, "video_backbone", None)
+            te = getattr(vb, "text_encoder", None) if vb is not None else None
+            if isinstance(te, torch.nn.Module):
+                te.to("cpu")
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                logger.info("Offloaded video_backbone.text_encoder to CPU (saves ~11 GB VRAM)")
 
         # Profiling
         self._profile = os.environ.get("WAM_PROFILE", "0") == "1"
@@ -370,7 +389,11 @@ class JointInferenceEngine(BaseInferenceEngine):
                 "use_aux_kv_prefill": bool(conditions.get("use_aux_kv_prefill", self._aux_kv_prefill)),
             }
         )
-        result = self.architecture.generate(**generate_kwargs)
+        best_of_k = int(conditions.get("best_of_k", self._best_of_k) or 1)
+        if best_of_k > 1 and hasattr(self.architecture, "generate_best_of_k"):
+            result = self.architecture.generate_best_of_k(num_candidates=best_of_k, **generate_kwargs)
+        else:
+            result = self.architecture.generate(**generate_kwargs)
 
         # Attach optimization stats if profiling
         if self._profile and self._dit_cache is not None:

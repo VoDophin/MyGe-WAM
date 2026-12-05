@@ -149,6 +149,16 @@ class OpenWAMTrainer:
         freeze_list = list(getattr(m, "freeze", []))
         for name in self.architecture.freeze_modules(freeze_list):
             logger.info("Frozen: %s", name)
+        if bool(cfg_get(t, "freeze_video_dit_weights_only", False)):
+            try:
+                _vdit = self.architecture.get_submodule("video_backbone.dit")
+            except (AttributeError, KeyError):
+                _vdit = None
+            if _vdit is not None:
+                _vdit.requires_grad_(False)
+                logger.info(
+                    "Frozen video_backbone.dit weights only (requires_grad=False; grad flow preserved for aux queries)"
+                )
 
         # Initialize all schedulers (video + action) inside architecture
         self.architecture.init_training_schedulers(1000)
@@ -690,7 +700,17 @@ class OpenWAMTrainer:
         arch = self.accelerator.unwrap_model(self.architecture)
         # Propagate device down through architecture; frozen modules (T5/VAE) idempotent move.
         arch.set_dtype_device(arch.dtype, self.accelerator.device)
-        arch.move_frozen_to_device(self.accelerator.device)
+        if bool(cfg_get(self.cfg.training, "offload_text_encoder", False)):
+            arch.move_frozen_to_device(self.accelerator.device, names=("vae",))
+            vb = getattr(arch, "video_backbone", None)
+            te = getattr(vb, "text_encoder", None) if vb is not None else None
+            if isinstance(te, torch.nn.Module):
+                te.to("cpu")
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                logger.info("Offloaded frozen video_backbone.text_encoder to CPU for training (~11 GB VRAM saved)")
+        else:
+            arch.move_frozen_to_device(self.accelerator.device)
         logger.info(
             "architecture wrapped (%s), device=%s",
             type(self.architecture).__name__,

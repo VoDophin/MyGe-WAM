@@ -188,19 +188,42 @@ def build_training_pipeline(cfg: DictConfig, *, skip_native_vae: bool = False):
     device = "cpu" if bool(t.initialize_model_on_cpu) else "cuda"
     model_dir = str(backbone_cfg.model_path)
 
-    _warn_on_name_path_mismatch(backbone_cfg.get("name", None), model_dir)
+    components = backbone_cfg.get("components", None)
+    finetune_ckpt_path = getattr(t, "finetune_ckpt_path", None)
+    if components and finetune_ckpt_path:
+        from omegaconf import OmegaConf
 
-    model_configs, tokenizer_config = discover_model_files(model_dir)
-    if skip_native_vae:
-        model_configs = _filter_native_vae_configs(model_configs)
+        from openwam.model.video_backbone.wan.loader import build_holder_from_components
 
-    # Load components
-    pipe = load_wan_components(
-        model_configs,
-        tokenizer_config,
-        device=device,
-        torch_dtype=torch.bfloat16,
-    )
+        ckpt_str = str(finetune_ckpt_path)
+        ckpt_dir = os.path.dirname(ckpt_str) if os.path.isfile(ckpt_str) else ckpt_str
+        tok_cfg = backbone_cfg.get("tokenizer", None)
+        logger.info(
+            "Building Wan backbone directly from config components for warm-start finetune_ckpt_path=%s",
+            ckpt_str,
+        )
+        pipe = build_holder_from_components(
+            OmegaConf.to_container(components, resolve=True),
+            tokenizer=OmegaConf.to_container(tok_cfg, resolve=True) if tok_cfg is not None else None,
+            device=device,
+            ckpt_dir=ckpt_dir if os.path.isdir(ckpt_dir) else None,
+            model_path=model_dir if os.path.isdir(model_dir) else None,
+            skip_native_vae=skip_native_vae,
+        )
+    else:
+        _warn_on_name_path_mismatch(backbone_cfg.get("name", None), model_dir)
+
+        model_configs, tokenizer_config = discover_model_files(model_dir)
+        if skip_native_vae:
+            model_configs = _filter_native_vae_configs(model_configs)
+
+        # Load components
+        pipe = load_wan_components(
+            model_configs,
+            tokenizer_config,
+            device=device,
+            torch_dtype=torch.bfloat16,
+        )
 
     # Gradient checkpointing — the holder is not an nn.Module, so walk each
     # loaded sub-module's own tree (was ``pipe.modules()`` on the old pipeline).

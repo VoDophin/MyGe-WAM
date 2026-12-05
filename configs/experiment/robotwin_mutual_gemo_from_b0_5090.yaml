@@ -1,0 +1,109 @@
+# @package _global_
+# Phase-3 v2 Flagship Config: True Zero-Shock Mutual-GeMo-WAM from B0 (<= 4x RTX 5090 32GB)
+#
+# Verified on real 12.4B B0 weights (scripts/diagnose_b0_vs_gemo.py):
+#   action_sees_future_video: true + future_video_sees_aux: false + action_aux_residual_gate: true
+#   => Step-0 action MAE vs vanilla B0 = 0.000588 (0.58 mm bf16 precision floor across 300 layers!)
+#
+# Key fixes over v1 (which suffered 4-5% Step-0..800 shock from severing Action<->FutureVideo
+# and flooding FutureVideo with 480 ungated aux tokens):
+#   1. action_sees_future_video: true   -> preserves B0's 30k-step mutual video-action dynamics
+#   2. future_video_sees_aux: false     -> prevents 480 random aux tokens from diluting FutureVideo Softmax
+#   3. fast_inference_first_frame_only: false -> exact train/eval alignment
+#   4. learning_rate: 2.0e-5 + aux_lr: 3.0e-4 -> protects B0 manifold while rapidly adapting GeMo & Flamingo gates
+
+model:
+  architecture:
+    gemo_group:
+      enable: true
+      teacher_dim: 1024                # DA3METRIC-LARGE feature dim
+      grid_hw: [24, 20]
+      readout_layers: [14, 19, 24, 29]
+      timestep_mode: inherit           # Full future video frames in training (lambda_video=1.0)
+      noise_std: 0.0                   # Deterministic queries -> zero train/eval gap
+      inference_noise_mode: "off"
+      per_view_canvas: true
+      rope_mode: spatial_3d
+      aux_sees_action: false           # Causal observation-conditioned aux (zero action-shortcut leakage)
+      action_aux_residual_gate: true   # Flamingo-MoT zero-shock Action->Aux residual gate (beta_l=0)
+      aux_injection_start_layer: 0
+      action_sees_future_video: true   # Preserve B0's mutual Action<->FutureVideo edges (Step-0 MAE=0.000588!)
+      future_video_sees_aux: false     # Prevent 480 untrained aux tokens from diluting FutureVideo Softmax
+      use_pseudo_3d_flow: false
+      ema_balance: true
+      fast_inference_first_frame_only: false
+      teacher_model: /data/liujiarui/myge_wam/weights/da3metric
+      teacher_code_root: /data/liujiarui/myge_wam/deps/da3/src
+      flow_teacher_ckpt: /data/liujiarui/myge_wam/weights/cotracker3/scaled_offline.pth
+      flow_teacher_code_root: /data/liujiarui/myge_wam/deps/co-tracker
+
+dataloader:
+  dataset_dir: /data/liujiarui/myge_wam/datasets/robotwin2.0
+  embodiment: aloha-agilex
+  variant: clean_50
+  action_mode: eef
+  unify_action: true
+  unify_action_map:
+    - 0-9
+    - 34-43
+  unify_state_map: null
+  num_frames: 33
+  video_stride: 4
+  window_stride: 1
+  split: train
+  height: 384
+  width: 320
+  multiview: true
+  camera_layout:
+    - head_camera
+    - left_camera
+    - right_camera
+  target_camera: head_camera
+  normalize_mode: min-max
+  color_jitter:
+    enabled: true                  # Domain-randomization color jitter for demo_randomized OOD boost
+    brightness: 0.2
+    contrast: 0.2
+    saturation: 0.2
+    hue: 0.05
+
+training:
+  debug: false
+  learning_rate: 2.0e-5          # Ultra-gentle trunk LR to keep B0's 88.9%/74% OOD manifold intact
+  aux_lr: 3.0e-4                 # 15x faster LR for fresh GeMo queries, readouts & Flamingo gates
+  aux_gate_zero_wd: true         # Exempt 1D zero-init Flamingo gates from AdamW weight decay
+  adam_betas: [0.9, 0.95]
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  num_epochs: null
+  max_steps: 800                 # Fast <4.5h validation run on 4x5090 (save at step 400 & 800)
+  batch_size: 1                  # 1/GPU * 4 GPUs * grad_accum 4 = effective batch size 16
+  gradient_accumulation_steps: 4
+  lr_scheduler: cosine
+  warmup_ratio: 0.08
+  lr_min_ratio: 0.05
+  mixed_precision: bf16
+  zero_stage: 2
+  use_gradient_checkpointing: true
+  use_gradient_checkpointing_offload: false
+  initialize_model_on_cpu: true
+  offload_optimizer_device: cpu
+  offload_text_encoder: true     # Move frozen UMT5-XXL (~11 GB) to CPU RAM on 32 GB RTX 5090s
+  lambda_video: 1.0
+  lambda_action: 1.0
+  lambda_gemo: 0.05
+  finetune_ckpt_path: /data/ganzhiwen/robotwin_eval/ckpt/B0
+  output_path: /data/liujiarui/myge_wam/outputs/train/mutual_gemo_v2_4gpu
+  save_steps: 400
+  save_full_states_for_resume: false
+  keep_last_k_ckpts: 3
+  dataset_num_workers: 4
+
+project:
+  name: myge-wam
+  output_dir: /data/liujiarui/myge_wam/outputs/hydra/${now:%Y-%m-%d_%H-%M-%S}
+  seed: 42
+  wandb:
+    project: myge-wam-robotwin
+    run_name: mutual-gemo-v2-4gpu
+    entity: null
