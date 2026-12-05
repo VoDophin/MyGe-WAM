@@ -234,8 +234,8 @@ def test_eval_aux_compile_opt_in_and_no_collector_parity() -> None:
         action_sees_future_video=True,
         future_video_sees_aux=False,
     )
-    v1, a1 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
-    v2, a2 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
+    v1, a1 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
+    v2, a2 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
     v2.hidden_states = v1.hidden_states.clone()
     v2.context = v1.context.clone()
     a2.payload.x_action = a1.payload.x_action.clone()
@@ -281,7 +281,7 @@ def test_v3_plug_and_play_frozen_backbones_and_future_video_drop() -> None:
         future_video_sees_aux=False,
         future_video_drop_prob=0.35,
     )
-    v, a = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens, dim=32)
+    v, a = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
     s_video = int(v.grid_frames) * v.grid_height * v.grid_width
     aux_tokens = torch.nn.Parameter(v.hidden_states[:, s_video:, :].detach().clone())
     v.hidden_states = torch.cat([v.hidden_states[:, :s_video, :].detach(), aux_tokens], dim=1)
