@@ -258,3 +258,56 @@ def test_eval_aux_compile_opt_in_and_no_collector_parity() -> None:
     )
     assert torch.allclose(v1_out.hidden_states, v2_out.hidden_states, atol=0.0, rtol=0.0)
     assert torch.allclose(a1_out.payload.x_action, a2_out.payload.x_action, atol=0.0, rtol=0.0)
+
+
+def test_v3_plug_and_play_frozen_backbones_and_future_video_drop() -> None:
+    """Verify frozen Video+Action backbones still route non-zero grads to GeMo queries & Flamingo gates."""
+    trainer_txt = (REPO_ROOT / "openwam/train/openwam_trainer.py").read_text(encoding="utf-8")
+    assert "freeze_action_dit_weights_only" in trainer_txt
+    try:
+        import torch
+    except ImportError:
+        return
+
+    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec, inject_depth_group_tokens
+    from openwam.model.architectures.dual_system.mot_driver import DualSystemMoTDriver
+    from tests.test_depth_group_first_frame import _RecordingBackbone
+
+    torch.manual_seed(11)
+    vb = _RecordingBackbone(dim=64, num_layers=2, num_heads=4)
+    ab = _TinyActionDiT(dim=64, num_layers=2, num_heads=4)
+    vb.requires_grad_(False)
+    ab.requires_grad_(False)
+    driver = DualSystemMoTDriver(vb, ab)
+    spec = DepthGroupSpec(
+        enable=True,
+        num_query_tokens=8,
+        readout_layers=(1,),
+        timestep_mode="inherit",
+        aux_sees_action=False,
+        action_sees_future_video=True,
+        future_video_sees_aux=False,
+        future_video_drop_prob=0.35,
+    )
+    latents = torch.randn(1, 4, 2, 3, 4)
+    timestep = torch.tensor([500.0])
+    aux_tokens = torch.nn.Parameter(torch.randn(1, 8, 64))
+    gate_alphas = torch.nn.Parameter(torch.tensor([0.05, 0.05]))
+    noisy_actions = torch.randn(1, 6, 14)
+
+    v = inject_depth_group_tokens(vb.prepare(latents=latents, timestep=timestep), aux_tokens, spec=spec, timestep=timestep)
+    a = ab.prepare_state(noisy_actions, timestep)
+    _, a_out = driver.run_joint_loop(
+        v,
+        a,
+        depth_group=spec,
+        depth_group_collector={},
+        action_aux_gate_alphas=gate_alphas,
+        drop_future_video_for_action=True,
+    )
+    loss = a_out.payload.x_action.pow(2).mean()
+    loss.backward()
+    assert aux_tokens.grad is not None and float(aux_tokens.grad.abs().sum()) > 0.0
+    assert gate_alphas.grad is not None and float(gate_alphas.grad.abs().sum()) > 0.0
+    assert all(p.grad is None for p in vb.parameters())
+    assert all(p.grad is None for p in ab.parameters())

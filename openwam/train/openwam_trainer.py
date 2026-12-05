@@ -159,6 +159,18 @@ class OpenWAMTrainer:
                 logger.info(
                     "Frozen video_backbone.dit weights only (requires_grad=False; grad flow preserved for aux queries)"
                 )
+        if bool(cfg_get(t, "freeze_action_dit_weights_only", False)):
+            for _sub_name in ("action_backbone", "proprio_encoder"):
+                try:
+                    _sub = self.architecture.get_submodule(_sub_name)
+                except (AttributeError, KeyError):
+                    _sub = None
+                if _sub is not None:
+                    _sub.requires_grad_(False)
+                    logger.info(
+                        "Frozen %s weights only (requires_grad=False; grad flow preserved for aux queries & Flamingo gates)",
+                        _sub_name,
+                    )
 
         # Initialize all schedulers (video + action) inside architecture
         self.architecture.init_training_schedulers(1000)

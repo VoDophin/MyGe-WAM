@@ -1056,6 +1056,11 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         action_aux_gate_alphas = (
             getattr(aux_stream, "action_aux_gate_alpha", None) if aux_stream is not None else None
         )
+        drop_future_video_for_action = False
+        if self.training and depth_group is not None:
+            fv_drop_prob = float(getattr(depth_group, "future_video_drop_prob", 0.0) or 0.0)
+            if fv_drop_prob > 0.0 and bool(torch.rand(()).item() < fv_drop_prob):
+                drop_future_video_for_action = True
         compiled_aux_loop = getattr(self, "_compiled_mot_run_joint_loop_aux", None)
         used_compiled_aux = False
         if (
@@ -1079,6 +1084,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     depth_group=depth_group,
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
+                    drop_future_video_for_action=drop_future_video_for_action,
                 )
         elif compiled_loop is not None and not use_gradient_checkpointing and not use_gradient_checkpointing_offload:
             try:
@@ -1094,6 +1100,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     depth_group=depth_group,
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
+                    drop_future_video_for_action=drop_future_video_for_action,
                 )
         else:
             vstate, astate = driver.run_joint_loop(
@@ -1104,6 +1111,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 depth_group=depth_group,
                 depth_group_collector=depth_group_collector,
                 action_aux_gate_alphas=action_aux_gate_alphas,
+                drop_future_video_for_action=drop_future_video_for_action,
             )
 
         # --- Aux stream: project the collected features, then strip the block

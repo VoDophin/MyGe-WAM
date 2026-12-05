@@ -411,6 +411,10 @@ class DepthGroupSpec:
     #: (True = legacy; False = prevents 480 untrained aux tokens from diluting future
     #: video Softmax at Step 0 when warm-starting from B0).
     future_video_sees_aux: bool = True
+    #: Mutual-GeMo v3 opt-in: probability (during training only) of dropping
+    #: Action<->FutureVideo attention edges to break modality laziness and force
+    #: Flamingo gates + GeMo queries to supply strong 3D/motion cues. Always 0 in eval.
+    future_video_drop_prob: float = 0.0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -697,6 +701,7 @@ def depth_group_spec_from_config(
         aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
         action_sees_future_video=bool(block.get("action_sees_future_video", False)),
         future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
+        future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
     )
 
 

@@ -353,6 +353,7 @@ def _build_torch_gemo_symbols():
             aux_injection_start_layer=int(block.get("aux_injection_start_layer", 0)),
             action_sees_future_video=bool(block.get("action_sees_future_video", False)),
             future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
+            future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
             horizons=horizons,
             flow_teacher=str(block.get("flow_teacher", "cotracker3_offline")),
             flow_teacher_ckpt=block.get("flow_teacher_ckpt"),

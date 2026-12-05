@@ -410,6 +410,7 @@ class DualSystemMoTDriver:
         depth_group_collector: Optional[dict] = None,
         collect_aux_readouts: bool = True,
         action_aux_gate_alphas: Optional[Tensor] = None,
+        drop_future_video_for_action: bool = False,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Run the full per-layer loop over both modalities.
 
@@ -473,6 +474,9 @@ class DualSystemMoTDriver:
                         f"DualSystemMoTDriver: depth-group readout layers {sorted(unknown)} fall outside "
                         f"the trunk's {self.num_layers} layers."
                     )
+            effective_action_sees_future = bool(getattr(depth_group, "action_sees_future_video", False)) and (
+                not drop_future_video_for_action
+            )
             attn_mask = build_depth_group_attention_mask(
                 self.vb,
                 s_video_first=tokens_per_frame,
@@ -482,7 +486,7 @@ class DualSystemMoTDriver:
                 video_tokens_per_frame=tokens_per_frame,
                 device=device,
                 aux_sees_action=bool(getattr(depth_group, "aux_sees_action", True)),
-                action_sees_future_video=bool(getattr(depth_group, "action_sees_future_video", False)),
+                action_sees_future_video=effective_action_sees_future,
                 future_video_sees_aux=bool(getattr(depth_group, "future_video_sees_aux", True)),
             )
         else:

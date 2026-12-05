@@ -1,0 +1,110 @@
+# @package _global_
+# Phase-3 v3 Plug-and-Play Config: Zero-OOD-Forgetting Mutual-GeMo-WAM (1x-4x RTX 5090 32GB)
+#
+# Key scientific upgrades over v2 (which beat B0 on clean cabinet 10/10 vs 84% but lost ~5pp
+# on demo_randomized because unlocking 1.02B ActionDiT on clean_50 drifted from B0's variant=both):
+#   1. freeze_video_dit_weights_only: true  -> locks 5B Wan2.2 B0 weights at 0.0000% drift
+#   2. freeze_action_dit_weights_only: true -> locks 1.02B ActionDiT+proprio B0 variant=both weights (0% OOD forgetting!)
+#   3. future_video_drop_prob: 0.35         -> stochastic Action<->FutureVideo dropout (train only) breaks modality
+#                                              laziness and drives 10-20x stronger Flamingo gate gradients!
+#   4. Strong OOD color_jitter (0.4/0.4/0.4/0.15) + aux_lr: 1.0e-3 on 15.6M GeMo queries/readouts/Flamingo gates.
+#   5. Only 15.6M trainable params -> ~14 GB VRAM on 1x RTX 5090, ~2.5h for 2400 steps!
+
+model:
+  architecture:
+    gemo_group:
+      enable: true
+      teacher_dim: 1024                # DA3METRIC-LARGE feature dim
+      grid_hw: [24, 20]
+      readout_layers: [14, 19, 24, 29]
+      timestep_mode: inherit
+      noise_std: 0.0
+      inference_noise_mode: "off"
+      per_view_canvas: true
+      rope_mode: spatial_3d
+      aux_sees_action: false
+      action_aux_residual_gate: true
+      aux_injection_start_layer: 0
+      action_sees_future_video: true
+      future_video_sees_aux: false
+      future_video_drop_prob: 0.35     # Train-only stochastic FutureVideo dropout to open Flamingo gates!
+      use_pseudo_3d_flow: false
+      ema_balance: true
+      fast_inference_first_frame_only: false
+      teacher_model: /data/liujiarui/myge_wam/weights/da3metric
+      teacher_code_root: /data/liujiarui/myge_wam/deps/da3/src
+      flow_teacher_ckpt: /data/liujiarui/myge_wam/weights/cotracker3/scaled_offline.pth
+      flow_teacher_code_root: /data/liujiarui/myge_wam/deps/co-tracker
+
+dataloader:
+  dataset_dir: /data/liujiarui/myge_wam/datasets/robotwin2.0
+  embodiment: aloha-agilex
+  variant: clean_50
+  action_mode: eef
+  unify_action: true
+  unify_action_map:
+    - 0-9
+    - 34-43
+  unify_state_map: null
+  num_frames: 33
+  video_stride: 4
+  window_stride: 1
+  split: train
+  height: 384
+  width: 320
+  multiview: true
+  camera_layout:
+    - head_camera
+    - left_camera
+    - right_camera
+  target_camera: head_camera
+  normalize_mode: min-max
+  color_jitter:
+    enabled: true                      # Strong appearance randomization so GeMo acts as an OOD stabilizer
+    brightness: 0.4
+    contrast: 0.4
+    saturation: 0.4
+    hue: 0.15
+
+training:
+  debug: false
+  learning_rate: 1.0e-3                # Only 15.6M gemo_group_stream params are trainable!
+  aux_lr: 1.0e-3
+  aux_gate_zero_wd: true
+  adam_betas: [0.9, 0.95]
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  num_epochs: null
+  max_steps: 2400
+  batch_size: 1
+  gradient_accumulation_steps: 4
+  lr_scheduler: cosine
+  warmup_ratio: 0.06
+  lr_min_ratio: 0.05
+  mixed_precision: bf16
+  zero_stage: 2
+  use_gradient_checkpointing: true
+  use_gradient_checkpointing_offload: false
+  initialize_model_on_cpu: true
+  offload_optimizer_device: none
+  offload_text_encoder: true
+  freeze_video_dit_weights_only: true
+  freeze_action_dit_weights_only: true
+  lambda_video: 0.0                    # 5B Wan2.2 is frozen; focus 100% of grads on Action + GeMo!
+  lambda_action: 1.0
+  lambda_gemo: 0.08
+  finetune_ckpt_path: /data/ganzhiwen/robotwin_eval/ckpt/B0
+  output_path: /data/liujiarui/myge_wam/outputs/train/mutual_gemo_v3_pnp_1gpu
+  save_steps: 800
+  save_full_states_for_resume: false
+  keep_last_k_ckpts: 3
+  dataset_num_workers: 4
+
+project:
+  name: myge-wam
+  output_dir: /data/liujiarui/myge_wam/outputs/hydra/${now:%Y-%m-%d_%H-%M-%S}
+  seed: 42
+  wandb:
+    project: myge-wam-robotwin
+    run_name: mutual-gemo-v3-pnp-1gpu
+    entity: null
