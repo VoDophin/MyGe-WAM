@@ -415,6 +415,10 @@ class DepthGroupSpec:
     #: Action<->FutureVideo attention edges to break modality laziness and force
     #: Flamingo gates + GeMo queries to supply strong 3D/motion cues. Always 0 in eval.
     future_video_drop_prob: float = 0.0
+    #: Test-time Flamingo gate calibration multiplier (1.0 = raw trained alpha;
+    #: e.g. 0.25 compensates for future_video_drop_prob > 0 over-amplification when
+    #: FutureVideo is 100% present at inference, analogous to inverted dropout).
+    action_aux_gate_scale: float = 1.0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -702,6 +706,7 @@ def depth_group_spec_from_config(
         action_sees_future_video=bool(block.get("action_sees_future_video", False)),
         future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
         future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
+        action_aux_gate_scale=float(block.get("action_aux_gate_scale", 1.0)),
     )
 
 

@@ -1056,6 +1056,10 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         action_aux_gate_alphas = (
             getattr(aux_stream, "action_aux_gate_alpha", None) if aux_stream is not None else None
         )
+        if action_aux_gate_alphas is not None and depth_group is not None and (not self.training):
+            _gate_scale = float(getattr(depth_group, "action_aux_gate_scale", 1.0))
+            if _gate_scale != 1.0:
+                action_aux_gate_alphas = action_aux_gate_alphas * _gate_scale
         drop_future_video_for_action = False
         if self.training and depth_group is not None:
             fv_drop_prob = float(getattr(depth_group, "future_video_drop_prob", 0.0) or 0.0)
@@ -1272,10 +1276,14 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             use_gradient_checkpointing=False,
             use_gradient_checkpointing_offload=False,
         )
-        _, aux_stream = self._active_aux_spec_and_stream()
+        aux_spec_kv, aux_stream = self._active_aux_spec_and_stream()
         action_aux_gate_alphas = (
             getattr(aux_stream, "action_aux_gate_alpha", None) if aux_stream is not None else None
         )
+        if action_aux_gate_alphas is not None and aux_spec_kv is not None and (not self.training):
+            _gate_scale_kv = float(getattr(aux_spec_kv, "action_aux_gate_scale", 1.0))
+            if _gate_scale_kv != 1.0:
+                action_aux_gate_alphas = action_aux_gate_alphas * _gate_scale_kv
         astate = driver.run_action_with_cached_kv(
             astate,
             kv_cache,

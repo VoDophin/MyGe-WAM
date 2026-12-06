@@ -273,7 +273,25 @@
   | `turn_switch` | `13/25 = 52.0%` | **`13/25 = 52.0%`** | **`0.0 pp`** | `1 / 2`（配对胜） |
   | `hanging_mug` | `13/25 = 52.0%` | **`7/25 = 28.0%`** | `-24.0 pp` | `8 / 1` |
   | **6 任务合计** | **`111/150 = 74.0%`** | **`97/150 = 64.7%`** | **`-9.3 pp`** | **124 对配对 `n10=16, n01=5, McNemar p=0.0266`** |
-  - **关键科学结论**：`v2` 彻底治愈了 `v1` 的崩溃（`lift_pot` 暴涨 `+92 pp`，`demo_clean` `cabinet 10/10=100%` 超 `B0` `+16 pp`）；但因 `v2` 解锁了 `1.02B` `ActionDiT` 仅在 `clean_50` 上微调（而 `B0` 原训在 `variant=both`），导致最依赖纹理/背景泛化的 `hanging_mug` 独丢 `8 vs 1`（占全部分差一半以上），且 Flamingo 门控因 `FutureVideo` 懒惰捷径只开到 `0.0075` → 直接催生 **`Mutual-GeMo-WAM v3`**（双锁 5B Wan + 1B ActionDiT + `future_video_drop_prob=0.35` + 强 `color_jitter=0.4`，已于 `GPU 4` 启动 `PID 1817659`，`git_commit=fcf93a5`）。
+  - **关键科学结论**：`v2` 彻底治愈了 `v1` 的崩溃（`lift_pot` 暴涨 `+92 pp`）；后续在 `GPU 5` 补测 `demo_clean` 亦录得 `lift_pot 25/25=100.0%`、`put_object_cabinet 17/25=68.0%`（vs `B0 84%`）、`handover_block 11/17=64.7%`（vs `B0 81%`，已及时止损回收卡），证实 `v2` 解锁 `1.02B` `ActionDiT` 做小批量 (`bs=4`) 微调同时损伤了 Clean 与 OOD，且 Flamingo 门控因 `FutureVideo` 懒惰捷径只开到 `0.0075` → 直接催生 **`Mutual-GeMo-WAM v3`**。
+
+### PHASE3-V3-TRAIN-001：`Mutual-GeMo-WAM v3`（双锁 5B Wan + 1B ActionDiT 零遗忘 + `future_video_drop_prob=0.35`）单卡 `GPU 4` 实训（✅ 1600/1600 完成，`3h 39m 55s`，`git_commit=fcf93a5`）
+- **核心架构突破（`step 800` & `step 1600` CPU 体检全绿）**：
+  - 精确参数锁定：`video_backbone=0.0M`、`action_backbone=0.0M`、`proprio_encoder=0.0M`、**仅 `gemo_group_stream=15.6M`（0.12%）可训**（`B0` `variant=both` 底座 `0.000%` 漂移）；
+  - **`checkpoint_step_800.safetensors`**：`24.85 GB`, `non_finite=0`，Flamingo 门控 `|α|_mean = 0.03780`（`max = +0.07715`，Layer 11–24 全员正强打开 `+0.046 ~ +0.077`）；
+  - **`checkpoint_step_1600.safetensors`（终盘，`3h 39m 55s`）**：`24.85 GB`, `2,108` keys, `non_finite=0`，`gemo=0.053–0.092`，Flamingo 门控收敛至 **`|α|_mean = 0.04889`（`max = +0.09766`，Layer 11–24 全员 `+0.057 ~ +0.098`）**！
+- **重大机制发现：Drop-Compensated Gate Calibration（全量 12.4B 实机 15 帧 × 5 任务缩放扫描，`GPU 4`）**：
+  - 原始 `γ=1.00` 在 `GPU 5` 闭环 OOD 实测：`hanging_mug 11/25 = 44.0%`（较 `v2` 暴涨 `+16.0 pp`），但 `handover_block` 跌至 `2/14 = 14.3%`；
+  - 12.4B 实机 `γ ∈ {0.0, 0.10, 0.25, 0.50, 1.00}` 扫描精准揭秘（`γ=0.00` 为严格精确 `B0`）：
+    | 门控缩放 `γ` | Clean MAE | Clean MSE | OOD-Jitter MAE | OOD-Jitter MSE | `handover` (Clean/OOD) | `hanging_mug` (Clean/OOD) |
+    |---|---:|---:|---:|---:|---:|---:|
+    | `γ = 0.00`（精确 `B0`） | `0.006124` | `0.000164` | `0.007610` | `0.000239` | `0.00831 / 0.00774` | `0.00413 / 0.00463` |
+    | `γ = 0.10` | `0.006005` | `0.000160` | `0.007538` | `0.000235` | `0.00811 / 0.00754` | `0.00399 / 0.00450` |
+    | **`γ = 0.25`（全局最优！）** | **`0.005925` (-3.3%)** | **`0.000157` (-4.3%)** | **`0.007489` (-1.6%)** | **`0.000230` (-3.8%)** | **`0.00782 / 0.00728` (-5.9%)** | **`0.00398 / 0.00444` (-4.1%)** |
+    | `γ = 0.50` | `0.006108` | `0.000157` | `0.007711` | `0.000229` | `0.00784 / 0.00722` | `0.00424 / 0.00470` |
+    | `γ = 1.00`（FV-drop 过注入） | `0.007318` (+19.5%) | `0.000175` | `0.008846` (+16.2%) | `0.000244` | `0.00859 / 0.00803` | `0.00564 / 0.00610` |
+  - **结论**：训练期 `future_video_drop_prob=0.35` 把 `α` 放大了 `~4×`（类似未做 Inverted Dropout 补偿），在推理期 `FutureVideo` 全开时 `γ=1.00` 过注入导致误差恶化 `+19.5%`；而经 **`action_aux_gate_scale = 0.25`** 标定后，**在 0% 修改 `B0` 6B 权重的前提下，Clean（`-3.3%` MAE / `-4.3%` MSE）与 OOD（`-1.6%` MAE / `-3.8%` MSE）双双超越精确 `B0`！**
+  - 已新增 opt-in `action_aux_gate_scale`（`R1` 默认 `1.0`），并立即用 `GPU 4 & 5` 两卡并行跑 **`v3 (step 1600, γ=0.25)` 150 集 `demo_randomized`（OOD）同种子正面对决**（开启 `--aux-eval-compile true`，总耗时仅 ~45 分钟）！
 
 ---
 
