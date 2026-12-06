@@ -281,7 +281,7 @@
   - **`checkpoint_step_800.safetensors`**：`24.85 GB`, `non_finite=0`，Flamingo 门控 `|α|_mean = 0.03780`（`max = +0.07715`，Layer 11–24 全员正强打开 `+0.046 ~ +0.077`）；
   - **`checkpoint_step_1600.safetensors`（终盘，`3h 39m 55s`）**：`24.85 GB`, `2,108` keys, `non_finite=0`，`gemo=0.053–0.092`，Flamingo 门控收敛至 **`|α|_mean = 0.04889`（`max = +0.09766`，Layer 11–24 全员 `+0.057 ~ +0.098`）**！
 - **重大机制发现：Drop-Compensated Gate Calibration（全量 12.4B 实机 15 帧 × 5 任务缩放扫描，`GPU 4`）**：
-  - 原始 `γ=1.00` 在 `GPU 5` 闭环 OOD 实测：`hanging_mug 11/25 = 44.0%`（较 `v2` 暴涨 `+16.0 pp`），但 `handover_block` 跌至 `2/14 = 14.3%`；
+  - 原始 `γ=1.00` 在 `GPU 5` 闭环 OOD 150 集全量实测：`hanging_mug 11/25 (44.0%)`（较 `v2` `+16.0 pp`）、`handover_block 4/25 (16.0%)`、`put_object_cabinet 13/25 (52.0%)`、`turn_switch 10/25 (40.0%)`、`lift_pot 21/25 (84.0%)`、`put_bottles_dustbin 8/25 (32.0%)` → 合计 **`67/150 = 44.7%`**（与下方 12.4B 扫描精准吻合：`γ=1.00` 过注入导致误差恶化 `+19.5%`）；
   - 12.4B 实机 `γ ∈ {0.0, 0.10, 0.25, 0.50, 1.00}` 扫描精准揭秘（`γ=0.00` 为严格精确 `B0`）：
     | 门控缩放 `γ` | Clean MAE | Clean MSE | OOD-Jitter MAE | OOD-Jitter MSE | `handover` (Clean/OOD) | `hanging_mug` (Clean/OOD) |
     |---|---:|---:|---:|---:|---:|---:|
