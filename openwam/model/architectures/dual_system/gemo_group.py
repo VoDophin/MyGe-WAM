@@ -355,6 +355,7 @@ def _build_torch_gemo_symbols():
             future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
             future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
             action_aux_gate_scale=float(block.get("action_aux_gate_scale", 1.0)),
+            student_ood_aug_prob=float(block.get("student_ood_aug_prob", 0.0)),
             horizons=horizons,
             flow_teacher=str(block.get("flow_teacher", "cotracker3_offline")),
             flow_teacher_ckpt=block.get("flow_teacher_ckpt"),

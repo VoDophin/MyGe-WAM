@@ -301,3 +301,37 @@ def test_v3_plug_and_play_frozen_backbones_and_future_video_drop() -> None:
     assert gate_alphas.grad is not None and float(gate_alphas.grad.abs().sum()) > 0.0
     assert all(p.grad is None for p in vb.parameters())
     assert all(p.grad is None for p in ab.parameters())
+
+
+def test_v4_asymmetric_clean_teacher_ood_student_aug() -> None:
+    """Verify v4 asymmetric OOD augmentation never mutates clean teacher frames and preserves shape/mode."""
+    base_txt = (REPO_ROOT / "openwam/model/architectures/base.py").read_text(encoding="utf-8")
+    assert "student_ood_aug_prob" in base_txt
+    assert "apply_asymmetric_ood_student_aug" in base_txt
+    try:
+        import random
+        from PIL import Image
+    except ImportError:
+        return
+
+    from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
+
+    clean = [Image.new("RGB", (64, 48), (120, 80, 200)) for _ in range(3)]
+    clean_bytes_before = [im.tobytes() for im in clean]
+    aug = apply_asymmetric_ood_student_aug(
+        clean,
+        brightness=0.45,
+        contrast=0.45,
+        saturation=0.45,
+        grayscale_prob=0.0,
+        blur_prob=1.0,
+        cutout_prob=1.0,
+        rng=random.Random(42),
+    )
+    assert len(aug) == len(clean)
+    assert all(im.size == (64, 48) and im.mode == "RGB" for im in aug)
+    # Clean teacher frames must be 100% untouched!
+    assert [im.tobytes() for im in clean] == clean_bytes_before
+    # Student frames must be perturbed and temporally consistent across identical clean frames
+    assert aug[0].tobytes() != clean_bytes_before[0]
+    assert aug[0].tobytes() == aug[1].tobytes() == aug[2].tobytes()

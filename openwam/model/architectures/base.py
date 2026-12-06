@@ -1139,8 +1139,26 @@ class BaseWAMArchitecture(ABC, nn.Module):
         if any(ref_flags) and not all(ref_flags):
             raise ValueError("Mixed reference images in batch: all samples must be consistent.")
 
+        student_frames = all_frames
+        if self.training:
+            _aux_spec = (
+                getattr(self, "gemo_group_spec", None)
+                or getattr(self, "depth_group_spec", None)
+                or getattr(self, "flow_group_spec", None)
+                or getattr(self, "dino_group_spec", None)
+                or getattr(self, "vjepa_group_spec", None)
+            )
+            _ood_prob = float(getattr(_aux_spec, "student_ood_aug_prob", 0.0) or 0.0) if _aux_spec is not None else 0.0
+            if _ood_prob > 0.0:
+                from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
+
+                student_frames = [
+                    apply_asymmetric_ood_student_aug(clip) if float(torch.rand(()).item()) < _ood_prob else clip
+                    for clip in all_frames
+                ]
+
         preprocessed = self.preprocess(
-            frames=all_frames,
+            frames=student_frames,
             text=all_prompts,
             vace_videos=all_vace_videos,
             ref_images=all_ref_images if ref_flags[0] else None,

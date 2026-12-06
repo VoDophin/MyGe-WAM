@@ -419,6 +419,11 @@ class DepthGroupSpec:
     #: e.g. 0.25 compensates for future_video_drop_prob > 0 over-amplification when
     #: FutureVideo is 100% present at inference, analogous to inverted dropout).
     action_aux_gate_scale: float = 1.0
+    #: Mutual-GeMo v4 opt-in: probability (training only) of applying strong
+    #: temporally-consistent OOD appearance corruption to the STUDENT video
+    #: while keeping frozen DA3/CoTracker3 teachers on 100% CLEAN RGB.
+    #: Zero train/test attention-mask mismatch; default 0.0 preserves R1.
+    student_ood_aug_prob: float = 0.0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -707,6 +712,7 @@ def depth_group_spec_from_config(
         future_video_sees_aux=bool(block.get("future_video_sees_aux", True)),
         future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
         action_aux_gate_scale=float(block.get("action_aux_gate_scale", 1.0)),
+        student_ood_aug_prob=float(block.get("student_ood_aug_prob", 0.0)),
     )
 
 

@@ -8,7 +8,7 @@ in a sample to maintain temporal consistency.
 import random
 from typing import Optional, Tuple
 
-from PIL import Image, ImageEnhance, ImageOps, ImageStat
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
 from openwam.dataloader.transforms.base import ModalityTransform
 
@@ -209,3 +209,58 @@ class VideoHorizontalFlip(ModalityTransform):
         if "video" in data and data["video"]:
             data["video"] = [frame.transpose(Image.FLIP_LEFT_RIGHT) for frame in data["video"]]
         return data
+
+
+def apply_asymmetric_ood_student_aug(
+    frames: list,
+    *,
+    brightness: float = 0.45,
+    contrast: float = 0.45,
+    saturation: float = 0.45,
+    grayscale_prob: float = 0.15,
+    blur_prob: float = 0.25,
+    cutout_prob: float = 0.35,
+    rng: Optional[random.Random] = None,
+) -> list:
+    """Temporally-consistent OOD appearance perturbation for student video ONLY.
+
+    Never mutates ``frames`` in-place so frozen geometric/motion teachers (DA3 /
+    CoTracker3) still receive 100% clean RGB targets while the student WAM sees
+    strong lighting/texture/blur/distractor shifts (Mutual-GeMo-WAM v4).
+    """
+    if not frames:
+        return frames
+    r = rng if rng is not None else random
+    b_factor = r.uniform(max(0.15, 1.0 - brightness), 1.0 + brightness)
+    c_factor = r.uniform(max(0.15, 1.0 - contrast), 1.0 + contrast)
+    s_factor = r.uniform(max(0.0, 1.0 - saturation), 1.0 + saturation)
+    do_gray = r.random() < grayscale_prob
+    blur_radius = r.uniform(0.6, 1.8) if r.random() < blur_prob else 0.0
+    patches = []
+    if r.random() < cutout_prob:
+        w, h = frames[0].size
+        n_patches = r.randint(1, 2)
+        for _ in range(n_patches):
+            pw = max(8, int(w * r.uniform(0.06, 0.14)))
+            ph = max(8, int(h * r.uniform(0.06, 0.14)))
+            px = r.randint(0, max(0, w - pw))
+            py = r.randint(0, max(0, h - ph))
+            color = (r.randint(0, 255), r.randint(0, 255), r.randint(0, 255))
+            patches.append((px, py, pw, ph, color))
+
+    out = []
+    for frame in frames:
+        img = frame.copy()
+        img = ImageEnhance.Brightness(img).enhance(b_factor)
+        img = ImageEnhance.Contrast(img).enhance(c_factor)
+        img = ImageEnhance.Color(img).enhance(s_factor)
+        if do_gray:
+            img = ImageOps.grayscale(img).convert(img.mode)
+        if blur_radius > 0.0:
+            img = img.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+        if patches:
+            for px, py, pw, ph, color in patches:
+                patch = Image.new(img.mode, (pw, ph), color)
+                img.paste(patch, (px, py))
+        out.append(img)
+    return out
