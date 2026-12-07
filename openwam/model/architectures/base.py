@@ -1502,6 +1502,16 @@ class BaseWAMArchitecture(ABC, nn.Module):
         vjepa_group_terms = (
             self._vjepa_group_loss_terms(vjepa_group_targets, _device) if vjepa_group_targets is not None else None
         )
+        # Release unused aux readout graphs immediately when lambda_aux == 0.0
+        for _terms, _pred_attr in (
+            (depth_group_terms, "_depth_group_predictions"),
+            (flow_group_terms, "_flow_group_predictions"),
+            (dino_group_terms, "_dino_group_predictions"),
+            (gemo_group_terms, "_gemo_group_predictions"),
+            (vjepa_group_terms, "_vjepa_group_predictions"),
+        ):
+            if _terms is None and getattr(self, _pred_attr, None) is not None:
+                setattr(self, _pred_attr, None)
 
         def _attach_aux(result: dict, total: torch.Tensor) -> dict:
             """Fold every enabled auxiliary term into ``result``.

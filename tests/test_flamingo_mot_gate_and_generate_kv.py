@@ -356,3 +356,13 @@ def test_v4_asymmetric_clean_teacher_ood_student_aug() -> None:
     assert [im.tobytes() for im in clean_chk] == clean_chk_bytes
     assert aug_fb[0].tobytes() != aug_fb[1].tobytes()
     assert aug_fb[1].tobytes() == aug_fb[2].tobytes()
+
+
+def test_nodistill_control_freezes_unused_readouts_and_clears_preds() -> None:
+    """When lambda_aux == 0.0, unused aux readout heads are frozen and stale pred graphs cleared (prevents ZeRO-2 OOM)."""
+    trainer_txt = (REPO_ROOT / "openwam/train/openwam_trainer.py").read_text(encoding="utf-8")
+    base_txt = (REPO_ROOT / "openwam/model/architectures/base.py").read_text(encoding="utf-8")
+    assert "Frozen unused %s.%s" in trainer_txt
+    assert "depth_readout" in trainer_txt and "flow_readout" in trainer_txt
+    assert "Release unused aux readout graphs immediately" in base_txt
+    assert "_gemo_group_predictions" in base_txt

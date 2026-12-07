@@ -192,6 +192,29 @@ class OpenWAMTrainer:
         self.lambda_gemo = float(cfg_get(t, "lambda_gemo", 0.0) or 0.0)
         self.lambda_vjepa = float(cfg_get(t, "lambda_vjepa", 0.0) or 0.0)
 
+        # When an aux stream is enabled for matched-capacity no-distillation control
+        # (lambda_aux == 0), freeze its unused readout heads so DeepSpeed ZeRO-2 never
+        # leaks unreduced gradient buckets for parameters that receive no distillation grad.
+        for _lam, _stream_attr in (
+            (self.lambda_3d, "depth_group_stream"),
+            (self.lambda_flow, "flow_group_stream"),
+            (self.lambda_dino, "dino_group_stream"),
+            (self.lambda_gemo, "gemo_group_stream"),
+            (self.lambda_vjepa, "vjepa_group_stream"),
+        ):
+            if _lam == 0.0:
+                _stream_mod = getattr(self.architecture, _stream_attr, None)
+                if _stream_mod is not None:
+                    for _rd_attr in ("readout", "depth_readout", "flow_readout", "temporal_depth_readouts"):
+                        _rd_mod = getattr(_stream_mod, _rd_attr, None)
+                        if _rd_mod is not None:
+                            _rd_mod.requires_grad_(False)
+                            logger.info(
+                                "Frozen unused %s.%s (lambda=0.0 no-distillation control; prevents ZeRO-2 bucket leak)",
+                                _stream_attr,
+                                _rd_attr,
+                            )
+
         # Push forward-time training flags onto the architecture so prepare_inputs
         # is self-contained.
         self.architecture.set_training_runtime(
