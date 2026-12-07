@@ -335,3 +335,24 @@ def test_v4_asymmetric_clean_teacher_ood_student_aug() -> None:
     # Student frames must be perturbed and temporally consistent across identical clean frames
     assert aug[0].tobytes() != clean_bytes_before[0]
     assert aug[0].tobytes() == aug[1].tobytes() == aug[2].tobytes()
+
+    # v5 opt-in future_blur_prob=1.0: frame 0 stays sharp-OOD while frames[1:] get extra blur
+    # (use checkerboard pattern so GaussianBlur visibly changes future frames!)
+    checker = Image.new("RGB", (64, 48), (20, 20, 20))
+    px = checker.load()
+    for y in range(48):
+        for x in range(64):
+            if (x // 4 + y // 4) % 2 == 0:
+                px[x, y] = (230, 180, 90)
+    clean_chk = [checker.copy() for _ in range(3)]
+    clean_chk_bytes = [im.tobytes() for im in clean_chk]
+    aug_fb = apply_asymmetric_ood_student_aug(
+        clean_chk,
+        blur_prob=0.0,
+        cutout_prob=0.0,
+        future_blur_prob=1.0,
+        rng=random.Random(7),
+    )
+    assert [im.tobytes() for im in clean_chk] == clean_chk_bytes
+    assert aug_fb[0].tobytes() != aug_fb[1].tobytes()
+    assert aug_fb[1].tobytes() == aug_fb[2].tobytes()

@@ -220,13 +220,18 @@ def apply_asymmetric_ood_student_aug(
     grayscale_prob: float = 0.15,
     blur_prob: float = 0.25,
     cutout_prob: float = 0.35,
+    future_blur_prob: float = 0.0,
     rng: Optional[random.Random] = None,
 ) -> list:
     """Temporally-consistent OOD appearance perturbation for student video ONLY.
 
     Never mutates ``frames`` in-place so frozen geometric/motion teachers (DA3 /
     CoTracker3) still receive 100% clean RGB targets while the student WAM sees
-    strong lighting/texture/blur/distractor shifts (Mutual-GeMo-WAM v4).
+    strong lighting/texture/blur/distractor shifts (Mutual-GeMo-WAM v4/v5).
+    When ``future_blur_prob > 0`` (v5), future frames ``frames[1:]`` optionally
+    receive an extra Gaussian blur mimicking Wan2.2's real test-time OOD
+    imagination blur while keeping ``frames[0]`` sharp-OOD and keeping the
+    attention mask 100% identical between train and test.
     """
     if not frames:
         return frames
@@ -236,6 +241,9 @@ def apply_asymmetric_ood_student_aug(
     s_factor = r.uniform(max(0.0, 1.0 - saturation), 1.0 + saturation)
     do_gray = r.random() < grayscale_prob
     blur_radius = r.uniform(0.6, 1.8) if r.random() < blur_prob else 0.0
+    future_blur_radius = (
+        r.uniform(2.0, 4.0) if (future_blur_prob > 0.0 and len(frames) > 1 and r.random() < future_blur_prob) else 0.0
+    )
     patches = []
     if r.random() < cutout_prob:
         w, h = frames[0].size
@@ -249,7 +257,7 @@ def apply_asymmetric_ood_student_aug(
             patches.append((px, py, pw, ph, color))
 
     out = []
-    for frame in frames:
+    for idx, frame in enumerate(frames):
         img = frame.copy()
         img = ImageEnhance.Brightness(img).enhance(b_factor)
         img = ImageEnhance.Contrast(img).enhance(c_factor)
@@ -258,6 +266,8 @@ def apply_asymmetric_ood_student_aug(
             img = ImageOps.grayscale(img).convert(img.mode)
         if blur_radius > 0.0:
             img = img.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+        if idx > 0 and future_blur_radius > 0.0:
+            img = img.filter(ImageFilter.GaussianBlur(radius=future_blur_radius))
         if patches:
             for px, py, pw, ph, color in patches:
                 patch = Image.new(img.mode, (pw, ph), color)

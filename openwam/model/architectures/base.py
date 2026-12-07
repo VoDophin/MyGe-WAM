@@ -1149,11 +1149,16 @@ class BaseWAMArchitecture(ABC, nn.Module):
                 or getattr(self, "vjepa_group_spec", None)
             )
             _ood_prob = float(getattr(_aux_spec, "student_ood_aug_prob", 0.0) or 0.0) if _aux_spec is not None else 0.0
+            _future_blur_prob = (
+                float(getattr(_aux_spec, "student_ood_future_blur_prob", 0.0) or 0.0) if _aux_spec is not None else 0.0
+            )
             if _ood_prob > 0.0:
                 from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
 
                 student_frames = [
-                    apply_asymmetric_ood_student_aug(clip) if float(torch.rand(()).item()) < _ood_prob else clip
+                    apply_asymmetric_ood_student_aug(clip, future_blur_prob=_future_blur_prob)
+                    if float(torch.rand(()).item()) < _ood_prob
+                    else clip
                     for clip in all_frames
                 ]
 

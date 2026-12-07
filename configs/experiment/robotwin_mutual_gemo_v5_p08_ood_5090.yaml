@@ -1,0 +1,115 @@
+# @package _global_
+# Phase-3 v5 Flagship Config: P08 Supervised-Layer-Only Injection (Layers 14-29) +
+# Asymmetric Clean-Teacher / OOD-Student Future-Blur Denoising GeMo-WAM
+#
+# Key scientific upgrades over v4 (which reached 107/150 = 71.3% OOD at native gamma=1.0,
+# beating B0 on lift_pot 100%, put_bottles_dustbin 96%, put_object_cabinet 88%):
+#   1. aux_injection_start_layer: 14 (P08)
+#      -> In v4 (start_layer=0), the largest Flamingo gate (-0.0245) landed at UNSUPERVISED
+#         Layer 8 (6 layers before first DA3/CoTracker3 readout at Layer 14). P08 restricts
+#         ActionDiT->GeMo injection strictly to supervised Layers 14..29, eliminating noisy
+#         early-layer perturbation on precision tasks AND speeding up Layers 0..13 attention!
+#   2. student_ood_future_blur_prob: 0.50 (with future_video_drop_prob: 0.0, gamma=1.0)
+#      -> Keeps 100% train/test attention-mask identity (ZERO 4x over-injection), while
+#         gently blurring student future frames[1:] on 50% of OOD clips to mimic Wan2.2's
+#         test-time OOD imagination blur so ActionDiT stops cheating off crisp GT silhouettes
+#         and actively leverages Layers 14..29 3D+motion representations!
+#   3. Dual-frozen 6B B0 trunk (0.000% OOD forgetting, 15.6M trainable params, ~3.6h on 1x5090).
+
+model:
+  architecture:
+    gemo_group:
+      enable: true
+      teacher_dim: 1024                # DA3METRIC-LARGE feature dim
+      grid_hw: [24, 20]
+      readout_layers: [14, 19, 24, 29]
+      timestep_mode: inherit
+      noise_std: 0.0
+      inference_noise_mode: "off"
+      per_view_canvas: true
+      rope_mode: spatial_3d
+      aux_sees_action: false
+      action_aux_residual_gate: true
+      aux_injection_start_layer: 14    # P08: inject ONLY at supervised readout layers 14..29!
+      action_sees_future_video: true
+      future_video_sees_aux: false
+      future_video_drop_prob: 0.0      # ZERO train/test mask mismatch!
+      action_aux_gate_scale: 1.0       # Native calibrated regime (zero post-hoc gamma hack!)
+      student_ood_aug_prob: 0.75       # 75% OOD-corrupted student RGB + 100% CLEAN teacher RGB
+      student_ood_future_blur_prob: 0.50  # 50% of OOD clips blur student frames[1:] (anti-cheating!)
+      use_pseudo_3d_flow: false
+      ema_balance: true
+      fast_inference_first_frame_only: false
+      teacher_model: /data/liujiarui/myge_wam/weights/da3metric
+      teacher_code_root: /data/liujiarui/myge_wam/deps/da3/src
+      flow_teacher_ckpt: /data/liujiarui/myge_wam/weights/cotracker3/scaled_offline.pth
+      flow_teacher_code_root: /data/liujiarui/myge_wam/deps/co-tracker
+
+dataloader:
+  dataset_dir: /data/liujiarui/myge_wam/datasets/robotwin2.0
+  embodiment: aloha-agilex
+  variant: clean_50
+  action_mode: eef
+  unify_action: true
+  unify_action_map:
+    - 0-9
+    - 34-43
+  unify_state_map: null
+  num_frames: 33
+  video_stride: 4
+  window_stride: 1
+  split: train
+  height: 384
+  width: 320
+  multiview: true
+  camera_layout:
+    - head_camera
+    - left_camera
+    - right_camera
+  target_camera: head_camera
+  normalize_mode: min-max
+  color_jitter:
+    enabled: false                     # Keep dataloader output 100% CLEAN for DA3/CoTracker3 teachers!
+
+training:
+  debug: false
+  learning_rate: 6.0e-4                # Focused on 15.6M GeMo + Layers 14..29 Flamingo gates
+  aux_lr: 6.0e-4
+  aux_gate_zero_wd: true
+  adam_betas: [0.9, 0.95]
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  num_epochs: null
+  max_steps: 1600
+  batch_size: 1
+  gradient_accumulation_steps: 4
+  lr_scheduler: cosine
+  warmup_ratio: 0.06
+  lr_min_ratio: 0.05
+  mixed_precision: bf16
+  zero_stage: 2
+  use_gradient_checkpointing: true
+  use_gradient_checkpointing_offload: false
+  initialize_model_on_cpu: true
+  offload_optimizer_device: none
+  offload_text_encoder: true
+  freeze_video_dit_weights_only: true
+  freeze_action_dit_weights_only: true
+  lambda_video: 0.0
+  lambda_action: 1.0
+  lambda_gemo: 0.08
+  finetune_ckpt_path: /data/ganzhiwen/robotwin_eval/ckpt/B0
+  output_path: /data/liujiarui/myge_wam/outputs/train/mutual_gemo_v5_p08_ood_1gpu
+  save_steps: 800
+  save_full_states_for_resume: false
+  keep_last_k_ckpts: 3
+  dataset_num_workers: 4
+
+project:
+  name: myge-wam
+  output_dir: /data/liujiarui/myge_wam/outputs/hydra/${now:%Y-%m-%d_%H-%M-%S}
+  seed: 42
+  wandb:
+    project: myge-wam-robotwin
+    run_name: mutual-gemo-v5-p08-ood-1gpu
+    entity: null

@@ -424,6 +424,11 @@ class DepthGroupSpec:
     #: while keeping frozen DA3/CoTracker3 teachers on 100% CLEAN RGB.
     #: Zero train/test attention-mask mismatch; default 0.0 preserves R1.
     student_ood_aug_prob: float = 0.0
+    #: Mutual-GeMo v5 opt-in: conditional probability (within OOD-augmented
+    #: student clips) of applying extra Gaussian blur to future frames
+    #: ``frames[1:]`` ONLY so ActionDiT cannot cheat off pixel-sharp GT future
+    #: silhouettes while keeping attention masks 100% train/test identical.
+    student_ood_future_blur_prob: float = 0.0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -713,6 +718,7 @@ def depth_group_spec_from_config(
         future_video_drop_prob=float(block.get("future_video_drop_prob", 0.0)),
         action_aux_gate_scale=float(block.get("action_aux_gate_scale", 1.0)),
         student_ood_aug_prob=float(block.get("student_ood_aug_prob", 0.0)),
+        student_ood_future_blur_prob=float(block.get("student_ood_future_blur_prob", 0.0)),
     )
 
 
