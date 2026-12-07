@@ -19,7 +19,7 @@
 | **`Mutual-GeMo v2` Clean 酸测 (20ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_acid_{lift_pot,cabinet}/` | `demo_clean`, 10ep×2, eager (`~11.2 it/s`) | **`lift_pot 10/10 (100%)`, `cabinet 10/10 (100%)`**（合计 **`20/20 = 100%`**） |
 | **`Mutual-GeMo v2` OOD 6×25 (150ep)** (`PHASE3-V2-EVAL-001`) | `agent/autonomous` (`exp/mutual-gemo-v2-step1600`) | 上述 `checkpoint_step_1600` + `--aux-kv-prefill false` | `/data/liujiarui/myge_wam/ckpt_shadow/v2_1600_probe6{a,b}_rand25/` | `demo_randomized`, 25ep×6 全部完成 | **`97/150 = 64.7%`** vs `B0` `111/150 = 74.0%`（124 对同种子配对 McNemar `p=0.0266`，`hanging_mug` 独丢 `8 vs 1` 印证 `ActionDiT` clean 偏移） |
 | **`Mutual-GeMo v3` Plug-and-Play 训练 & 评测** (`PHASE3-V3-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v3-pnp-init`, `fcf93a5`; `exp/mutual-gemo-v3-gamma025`, `19194f3`) | [robotwin_mutual_gemo_v3_plug_and_play_5090.yaml](../configs/experiment/robotwin_mutual_gemo_v3_plug_and_play_5090.yaml) | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v3_pnp_1gpu_main/2026-12-05_23-04-17/checkpoint_step_1600.safetensors` & `/data/liujiarui/myge_wam/ckpt_shadow/v3_1600_g025_probe6_rand25/` | **双锁 5B Wan + 1B ActionDiT (`0%` OOD 遗忘，仅训 `15.6M` GeMo/Flamingo)** + `future_video_drop_prob=0.35` + 强 `color_jitter=0.4`；评测加 `action_aux_gate_scale=0.25` + `--aux-eval-compile true` (`~32 it/s`) | **150 集 OOD `101/150 = 67.3%`**（`+2.6 pp` vs `v2`，`+22.6 pp` vs `γ=1.0`；`put_object_cabinet 22/25=88%` 反超 `B0 76%` `+12 pp`！128 对配对 `n10=18, n01=7, p=0.0433`） |
-| **`Mutual-GeMo v4` 非对称干净教师/OOD学生蒸馏** (`PHASE3-V4-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v4-asym-ood`, `0c14070`) | [robotwin_mutual_gemo_v4_asym_ood_5090.yaml](../configs/experiment/robotwin_mutual_gemo_v4_asym_ood_5090.yaml) | 待空闲卡启动（代码已同步 `.git_commit=0c14070`，实机 PyTorch `44 passed`） | 双锁 6B 主干（`0%` OOD 遗忘）+ **`future_video_drop_prob=0.0`, `action_aux_gate_scale=1.0`**（零训推 mask 失配、无需 `γ` 缩放）+ **`student_ood_aug_prob=0.75`**（冻结 DA3/CoTracker3 吃 100% 干净 RGB，学生吃强 OOD 扰动） | 代码就绪，等待空闲 GPU 冒烟并启动 `1600` 步正式训练（`~3.6h`） |
+| **`Mutual-GeMo v4` 非对称干净教师/OOD学生蒸馏** (`PHASE3-V4-TRAIN-001`) | `agent/autonomous` (`exp/mutual-gemo-v4-asym-ood`, `0c14070`) | [robotwin_mutual_gemo_v4_asym_ood_5090.yaml](../configs/experiment/robotwin_mutual_gemo_v4_asym_ood_5090.yaml) | `/data/liujiarui/myge_wam/outputs/train/mutual_gemo_v4_asym_ood_1gpu_main/2026-12-07_05-03-10/checkpoint_step_1600.safetensors` & `/data/liujiarui/myge_wam/ckpt_shadow/v4_1600_g100_probe6{a_rand25_gpu5,b_rand25}/` | 双锁 6B 主干（`0%` OOD 遗忘）+ **`future_video_drop_prob=0.0`, `action_aux_gate_scale=1.0`**（零训推 mask 失配、无需 `γ` 缩放）+ **`student_ood_aug_prob=0.75`**（冻结 DA3/CoTracker3 吃 100% 干净 RGB，学生吃强 OOD 扰动）；`GPU 5` 实训 `1600` 步 (`3h 36m 32s`) | **150 集 OOD `107/150 = 71.3%`（全系列新高！`+6.6 pp` vs `v2`, `+4.0 pp` vs `v3`）**；`lift_pot 100%`(+4pp)、`put_bottles_dustbin 96%`(+4pp)、`put_object_cabinet 88%`(+12pp) 三项反超 `B0`！125 对配对 `n10=11, n01=5, p=0.2101` |
 
 ---
 
@@ -305,7 +305,29 @@
   - **关键机制洞察（直接催生 `Mutual-GeMo-WAM v4`）**：
     1. **双锁 6B 底座彻底根除了 `v2` 的 OOD 遗忘**：`hanging_mug` 从 `28% → 48%`（`+20 pp`），`put_object_cabinet` 更是冲上 **`22/25 = 88.0%`** 反超 `B0` `19/25 = 76.0%` **`+12.0 pp`**，`lift_pot` 追平 `24/25 = 96.0%`；
     2. **为何 `v3 (γ=0.25)` 在精细操作（`turn_switch 32%`、`handover_block 60%`）仍略逊 `B0`？** 因为 `γ=0.25` 只是事后缩放标量门控，而 `v3` 的 480 个 GeMo 查询在训练时有 `35%` 的时间被迫在“完全看不到 `FutureVideo`”的失配状态下工作，学出的表征与推理时满血 `FutureVideo` 存在机制失配；
-    3. **`Mutual-GeMo-WAM v4`（`exp/mutual-gemo-v4-asym-ood`, `0c14070`）根治方案**：保留双锁 6B 底座（`0%` OOD 遗忘），将 `future_video_drop_prob` 彻底归零为 **`0.0`**（`action_aux_gate_scale = 1.0`，零训推 mask 失配、无需任何事后 `γ` 缩放），改为**非对称干净教师 / OOD 学生蒸馏（`student_ood_aug_prob = 0.75`）**：冻结 DA3 + CoTracker3 教师始终看到 **100% 干净 RGB** 提取精准 3D 几何与光流，而学生 WAM 看到时间一致的强 OOD 视觉扰动（强光照/对比度/饱和度抖动、灰度化、高斯模糊、随机遮挡块）——逼迫 Flamingo 门控**只在 `B0` 视觉外观退化处自然精准打开**！代码已在 `lyouyou` 通过真实 PyTorch `44 passed` 回归门禁，等待空闲 GPU 立即启动冒烟与 `1600` 步正式训练。
+    3. **`Mutual-GeMo-WAM v4`（`exp/mutual-gemo-v4-asym-ood`, `0c14070`）根治方案**：保留双锁 6B 底座（`0%` OOD 遗忘），将 `future_video_drop_prob` 彻底归零为 **`0.0`**（`action_aux_gate_scale = 1.0`，零训推 mask 失配、无需任何事后 `γ` 缩放），改为**非对称干净教师 / OOD 学生蒸馏（`student_ood_aug_prob = 0.75`）**：冻结 DA3 + CoTracker3 教师始终看到 **100% 干净 RGB** 提取精准 3D 几何与光流，而学生 WAM 看到时间一致的强 OOD 视觉扰动（强光照/对比度/饱和度抖动、灰度化、高斯模糊、随机遮挡块）。
+
+### PHASE3-V4-TRAIN-001：`Mutual-GeMo-WAM v4`（非对称干净教师/OOD 学生蒸馏，零 `FV-drop`，原生 `γ=1.0`）单卡 `GPU 5` 实训与 150 集 OOD 闭环对决（✅ 2026-12-07 06:01 – 15:25 完成，`git_commit=0c14070`）
+- **实训体检（`GPU 5`, `1600/1600` 步，`3h 36m 32s`，稳态 `17.53 GB`）**：
+  - 双锁参数精确核验：`video_backbone=0.0M`、`action_backbone=0.0M`、`proprio_encoder=0.0M`，仅 **`gemo_group_stream=15.6M`** 可训；
+  - `gemo` 损失由 `0.55–0.63` 平滑降至 `0.055–0.095`（-85%），`action` 损失在干净样本上保持 `0.0000–0.0004`、在 OOD 扰动样本上自然抬升至 `0.0066–0.0407`（73×–135× 定向纠偏信号）；
+  - CPU 权重体检全绿（`24.85 GB`, `2,108` keys, `gemo_non_finite=0`）：Flamingo 门控在零 `FV-drop` 下原生收敛于理论甜蜜区——Step 800 `|α|_mean=0.00902`，终盘 Step 1600 **`|α|_mean=0.00969`**（`-0.02454 ~ +0.01044`，无需事后 `γ` 缩放）。
+- **150 集 `demo_randomized` (OOD) 全量闭环成绩（原生 `γ=1.0`, `--aux-eval-compile true`, `GPU 5`）**：
+  | 任务 (`demo_randomized`, 25 ep) | `B0` (30k, `both`) | `v2` (1600) | `v3` (1600, `γ=0.25`) | **`v4` (1600, 原生 `γ=1.0`)** | `v4` vs `B0` 同种子配对 (`B0_only / v4_only`) |
+  |---|---:|---:|---:|---:|---:|
+  | `lift_pot` | `24/25 = 96.0%` | `23/25 = 92.0%` | `24/25 = 96.0%` | **`25/25 = 100.0%`（+4.0 pp 胜）** | **`0 / 1`**（23 对） |
+  | `put_bottles_dustbin` | `23/25 = 92.0%` | `22/25 = 88.0%` | `20/25 = 80.0%` | **`24/25 = 96.0%`（+4.0 pp 胜）** | **`0 / 1`**（23 对） |
+  | `put_object_cabinet` | `19/25 = 76.0%` | `17/25 = 68.0%` | `22/25 = 88.0%` | **`22/25 = 88.0%`（+12.0 pp 胜）** | **`1 / 2`**（13 对） |
+  | `handover_block` | `19/25 = 76.0%` | `15/25 = 60.0%` | `15/25 = 60.0%` | **`16/25 = 64.0%`**（GeMo 新高） | `2 / 0`（24 对） |
+  | `hanging_mug` | `13/25 = 52.0%` | `7/25 = 28.0%` | `12/25 = 48.0%` | **`12/25 = 48.0%`**（+20 pp vs `v2`） | `2 / 0`（19 对） |
+  | `turn_switch` | `13/25 = 52.0%` | `13/25 = 52.0%` | `8/25 = 32.0%` | `8/25 = 32.0%` | `6 / 1`（23 对） |
+  | **6 任务 OOD 总分** | **`111/150 = 74.0%`** | `97/150 = 64.7%` | `101/150 = 67.3%` | **`107/150 = 71.3%`**（**+6.6 pp vs `v2`, +4.0 pp vs `v3`**） | **125 对配对 `n11=82, n10=11, n01=5, n00=27, p=0.2101`** |
+- **科学分析**：
+  - 除 `turn_switch` 外的 5 项高难 OOD 任务中，`v4` 合计 **`99/125 = 79.2%`** 已小幅超越 `B0` 同 5 项 **`98/125 = 78.4%`**；全部净失分高度集中在 `turn_switch`（配对 `6 vs 1`）；
+  - **重大排雷实证（`diag_v4_g000_turn_switch_rand25`, `GPU 5`, 25/25 完赛）**：
+    - 首先在 CPU 逐字节比对 `B0` 与 `v4 (step 1600)` 全部 `2,089` 个共享主干权重，证实 **`changed_shared = 0`（100.000% 比特级一致）**，`normalization_stats.npy` md5 逐字节一致（`08b3476a46351db063040dfbd67f27a5`）；
+    - 然而，在完全相同的 `--aux-eval-compile true` 服务端下将 `v4` 门控清零（`--aux-gate-scale 0.0`，数学上严格等效 `B0`），`turn_switch (demo_randomized)` 竟仅录得 **`7/25 = 28.0%`**（甚至低于 `v4` 原生 `γ=1.0` 的 **`8/25 = 32.0%`**！且在 `100005 / 100012 / 100023` 上与 `v4` 同错、与纯 `B0` `13/25` 系统性分歧）；
+    - 这证明 `v4` 在 `turn_switch` 上落后 `p3_b0_probe6_rand25`（`8/25` vs `13/25`）**并非 `GeMo` 训坏所致**（反而 `v4 γ=1.0` 在同服务端下比 `γ=0.0` 还高 `+4.0 pp`！），而极可能源于 aux 推理路径下的 `allow_aux_eval_compile` 或 `DiTVelocityCache` 数值/跳步差异；待空闲卡释放即用 60 秒脚本 `diagnose_compile_vs_b0.py` 逐项锁死真凶！
 
 ---
 
