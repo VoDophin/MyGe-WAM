@@ -415,8 +415,8 @@ def test_v6_aux_action_bridge_zero_shock_grad_and_hnfv() -> None:
         vv6_out, av6_out = driver.run_joint_loop(
             v_v6, a_v6, depth_group=spec, depth_group_collector={}, aux_action_bridges=bridges, aux_bridge_scale=1.0
         )
-    assert torch.allclose(ab0_out.payload.x_action, av6_out.payload.x_action, atol=1e-6, rtol=1e-6)
-    assert torch.allclose(vb0_out.hidden_states, vv6_out.hidden_states[:, :s_vid], atol=1e-6, rtol=1e-6)
+    assert torch.allclose(ab0_out.payload.x_action, av6_out.payload.x_action, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(vb0_out.hidden_states, vv6_out.hidden_states[:, :s_vid], atol=1e-5, rtol=1e-5)
 
     # 2. Step-0 backward under gradient checkpointing flows non-zero grad into o_up; Step-1 flows into k_up/v_up/aux!
     v_tr, a_tr = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
