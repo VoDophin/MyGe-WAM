@@ -552,6 +552,8 @@ def test_v7_direct_video_repa_and_rich_dr() -> None:
     driver, vb, ab = _make_driver(num_layers=4, dim=32)
     driver.attention_mask_mode = "mutual"
     vstate, astate = _make_joint_states(vb, ab, frames=2, num_query=0)
+    v_in = vstate.hidden_states.detach().clone().requires_grad_(True)
+    vstate.hidden_states = v_in
     tokens_per_frame = vstate.grid_height * vstate.grid_width
     collector: dict[int, torch.Tensor] = {}
     v_out, a_out = driver.run_joint_loop(
@@ -566,4 +568,4 @@ def test_v7_direct_video_repa_and_rich_dr() -> None:
     assert v_out.hidden_states.shape[1] == 2 * tokens_per_frame  # zero aux tokens!
     loss = sum(t.pow(2).mean() for t in collector.values()) + a_out.payload.x_action.pow(2).mean()
     loss.backward()
-    assert any(p.grad is not None and float(p.grad.abs().sum()) > 0.0 for p in vb.parameters())
+    assert v_in.grad is not None and float(v_in.grad[:, :tokens_per_frame, :].abs().sum()) > 0.0
