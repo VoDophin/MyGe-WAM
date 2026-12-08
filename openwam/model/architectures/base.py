@@ -1615,6 +1615,18 @@ class BaseWAMArchitecture(ABC, nn.Module):
 
         if lambda_video == 0:
             loss = lambda_action * loss_action
+            if (
+                depth_group_terms is None
+                and flow_group_terms is None
+                and dino_group_terms is None
+                and gemo_group_terms is None
+                and vjepa_group_terms is None
+                and video_noise_pred is not None
+                and video_noise_pred.requires_grad
+            ):
+                # Touch video_noise_pred with exact 0.0 weight so PyTorch non-reentrant
+                # checkpointing pops saved video-stream frames during backward (0.0 grad impact).
+                loss = loss + 0.0 * video_noise_pred.sum()
         else:
             loss = lambda_video * loss_video + lambda_action * loss_action
 

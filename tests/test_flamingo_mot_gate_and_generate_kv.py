@@ -366,3 +366,4 @@ def test_nodistill_control_freezes_unused_readouts_and_clears_preds() -> None:
     assert "depth_readout" in trainer_txt and "flow_readout" in trainer_txt
     assert "Release unused aux readout graphs immediately" in base_txt
     assert "_gemo_group_predictions" in base_txt
+    assert "0.0 * video_noise_pred.sum()" in base_txt
