@@ -1388,6 +1388,27 @@ class BaseWAMArchitecture(ABC, nn.Module):
 
         # --- Sample video timesteps ---
         video_timestep_ids = torch.randint(min_tb, max_tb, (B,))
+        if self.training:
+            _aux_spec_ts = (
+                getattr(self, "gemo_group_spec", None)
+                or getattr(self, "depth_group_spec", None)
+                or getattr(self, "flow_group_spec", None)
+                or getattr(self, "dino_group_spec", None)
+                or getattr(self, "vjepa_group_spec", None)
+            )
+            _hn_prob = (
+                float(getattr(_aux_spec_ts, "high_noise_future_video_prob", 0.0) or 0.0)
+                if _aux_spec_ts is not None
+                else 0.0
+            )
+            if _hn_prob > 0.0:
+                _hn_min_sigma = float(getattr(_aux_spec_ts, "high_noise_future_video_min_sigma", 0.85) or 0.85)
+                _high_idx = torch.nonzero(vb.scheduler.sigmas >= _hn_min_sigma, as_tuple=False).flatten()
+                if _high_idx.numel() > 0:
+                    _hn_mask = torch.rand((B,)) < _hn_prob
+                    if bool(_hn_mask.any()):
+                        _pick = _high_idx[torch.randint(0, _high_idx.numel(), (B,))]
+                        video_timestep_ids = torch.where(_hn_mask, _pick.to(video_timestep_ids.dtype), video_timestep_ids)
 
         video_timesteps = vb.scheduler.timesteps[video_timestep_ids].to(dtype=_dtype, device=_device)
         video_sigmas = vb.scheduler.sigmas[video_timestep_ids].to(dtype=_dtype, device=_device)

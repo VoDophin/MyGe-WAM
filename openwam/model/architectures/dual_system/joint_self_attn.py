@@ -815,7 +815,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             logger.warning("dual self-attn MoT compile requested before backbones are ready; running eager.")
             return
 
-        aux_spec, _ = self._active_aux_spec_and_stream()
+        aux_spec, aux_stream_compile = self._active_aux_spec_and_stream()
         if aux_spec is not None:
             allow_aux_eval = as_bool(
                 cfg_get(
@@ -832,6 +832,10 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 )
                 return
             driver = self._mot_driver or self.build_mot_driver()
+            aux_bridges_compile = (
+                getattr(aux_stream_compile, "aux_action_bridge", None) if aux_stream_compile is not None else None
+            )
+            aux_bridge_scale_compile = float(getattr(aux_spec, "action_aux_gate_scale", 1.0))
 
             def _run_joint_loop_aux(vstate, astate, action_aux_gate_alphas):
                 return driver.run_joint_loop(
@@ -843,6 +847,8 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     depth_group_collector=None,
                     collect_aux_readouts=False,
                     action_aux_gate_alphas=action_aux_gate_alphas,
+                    aux_action_bridges=aux_bridges_compile,
+                    aux_bridge_scale=aux_bridge_scale_compile,
                 )
 
             kwargs = torch_compile_kwargs(section, default_mode="reduce-overhead")
@@ -1056,9 +1062,14 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         action_aux_gate_alphas = (
             getattr(aux_stream, "action_aux_gate_alpha", None) if aux_stream is not None else None
         )
-        if action_aux_gate_alphas is not None and depth_group is not None and (not self.training):
+        aux_action_bridges = (
+            getattr(aux_stream, "aux_action_bridge", None) if aux_stream is not None else None
+        )
+        aux_bridge_scale = 1.0
+        if depth_group is not None and (not self.training):
             _gate_scale = float(getattr(depth_group, "action_aux_gate_scale", 1.0))
-            if _gate_scale != 1.0:
+            aux_bridge_scale = _gate_scale
+            if action_aux_gate_alphas is not None and _gate_scale != 1.0:
                 action_aux_gate_alphas = action_aux_gate_alphas * _gate_scale
         drop_future_video_for_action = False
         if self.training and depth_group is not None:
@@ -1089,6 +1100,8 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
                     drop_future_video_for_action=drop_future_video_for_action,
+                    aux_action_bridges=aux_action_bridges,
+                    aux_bridge_scale=aux_bridge_scale,
                 )
         elif compiled_loop is not None and not use_gradient_checkpointing and not use_gradient_checkpointing_offload:
             try:
@@ -1105,6 +1118,8 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
                     drop_future_video_for_action=drop_future_video_for_action,
+                    aux_action_bridges=aux_action_bridges,
+                    aux_bridge_scale=aux_bridge_scale,
                 )
         else:
             vstate, astate = driver.run_joint_loop(
@@ -1116,6 +1131,8 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 depth_group_collector=depth_group_collector,
                 action_aux_gate_alphas=action_aux_gate_alphas,
                 drop_future_video_for_action=drop_future_video_for_action,
+                aux_action_bridges=aux_action_bridges,
+                aux_bridge_scale=aux_bridge_scale,
             )
 
         # --- Aux stream: project the collected features, then strip the block

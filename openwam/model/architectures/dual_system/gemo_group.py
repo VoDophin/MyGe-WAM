@@ -248,6 +248,20 @@ def _build_torch_gemo_symbols():
                 self.action_aux_gate_alpha: Optional[nn.Parameter] = nn.Parameter(torch.zeros(n_layers))
             else:
                 self.action_aux_gate_alpha = None
+            bridge_rank = int(getattr(spec, "action_aux_bridge_rank", 0) or 0)
+            if bridge_rank > 0:
+                from openwam.model.architectures.dual_system.aux_action_bridge import AuxActionBridgeStack
+
+                n_layers = max(int(getattr(spec, "num_trunk_layers", 30)), max(spec.readout_layers) + 1)
+                start_l = int(getattr(spec, "aux_injection_start_layer", 0) or 0)
+                self.aux_action_bridge: Optional[nn.Module] = AuxActionBridgeStack(
+                    num_layers=n_layers,
+                    start_layer=start_l,
+                    dim=spec.dim,
+                    rank=bridge_rank,
+                )
+            else:
+                self.aux_action_bridge = None
 
         @property
         def num_query_tokens(self) -> int:
@@ -357,6 +371,9 @@ def _build_torch_gemo_symbols():
             action_aux_gate_scale=float(block.get("action_aux_gate_scale", 1.0)),
             student_ood_aug_prob=float(block.get("student_ood_aug_prob", 0.0)),
             student_ood_future_blur_prob=float(block.get("student_ood_future_blur_prob", 0.0)),
+            action_aux_bridge_rank=int(block.get("action_aux_bridge_rank", 0) or 0),
+            high_noise_future_video_prob=float(block.get("high_noise_future_video_prob", 0.0)),
+            high_noise_future_video_min_sigma=float(block.get("high_noise_future_video_min_sigma", 0.85)),
             horizons=horizons,
             flow_teacher=str(block.get("flow_teacher", "cotracker3_offline")),
             flow_teacher_ckpt=block.get("flow_teacher_ckpt"),

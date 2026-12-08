@@ -367,3 +367,81 @@ def test_nodistill_control_freezes_unused_readouts_and_clears_preds() -> None:
     assert "Release unused aux readout graphs immediately" in base_txt
     assert "_gemo_group_predictions" in base_txt
     assert "0.0 * video_noise_pred.sum()" in base_txt
+
+
+def test_v6_aux_action_bridge_zero_shock_grad_and_hnfv() -> None:
+    """Verify v6 GeMoActionBridge: exact Step-0 B0 identity, non-zero grads under checkpointing, and high-noise FV hook."""
+    base_txt = (REPO_ROOT / "openwam/model/architectures/base.py").read_text(encoding="utf-8")
+    assert "high_noise_future_video_prob" in base_txt
+    assert "high_noise_future_video_min_sigma" in base_txt
+    try:
+        import torch
+    except ImportError:
+        return
+
+    from openwam.model.architectures.dual_system.aux_action_bridge import AuxActionBridgeStack
+    from openwam.model.architectures.dual_system.depth_group import DepthGroupSpec
+    from tests.test_depth_group_runtime import _make_driver, _make_joint_states
+
+    torch.manual_seed(19)
+    driver, vb, ab = _make_driver(num_layers=4, dim=32)
+    vb.requires_grad_(False)
+    ab.requires_grad_(False)
+    spec = DepthGroupSpec(
+        dim=32,
+        teacher_dim=16,
+        readout_layers=(2, 3),
+        timestep_mode="inherit",
+        aux_sees_action=False,
+        action_sees_future_video=True,
+        future_video_sees_aux=False,
+        aux_injection_start_layer=2,
+        action_aux_bridge_rank=16,
+    )
+    bridges = AuxActionBridgeStack(num_layers=4, start_layer=2, dim=32, rank=16)
+
+    # 1. Exact Step-0 bit-identical B0 parity (zero-init o_up -> 0.000000 delta)
+    v_b0, a_b0 = _make_joint_states(vb, ab, frames=2, num_query=0)
+    v_v6, a_v6 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
+    s_vid = int(v_b0.grid_frames) * v_b0.grid_height * v_b0.grid_width
+    v_v6.hidden_states[:, :s_vid] = v_b0.hidden_states.clone()
+    v_v6.context = v_b0.context.clone()
+    a_v6.payload.x_action = a_b0.payload.x_action.clone()
+    a_v6.payload.context = a_b0.payload.context.clone()
+
+    with torch.no_grad():
+        vb0_out, ab0_out = driver.run_joint_loop(v_b0, a_b0)
+        vv6_out, av6_out = driver.run_joint_loop(
+            v_v6, a_v6, depth_group=spec, depth_group_collector={}, aux_action_bridges=bridges, aux_bridge_scale=1.0
+        )
+    assert torch.allclose(ab0_out.payload.x_action, av6_out.payload.x_action, atol=1e-6, rtol=1e-6)
+    assert torch.allclose(vb0_out.hidden_states, vv6_out.hidden_states[:, :s_vid], atol=1e-6, rtol=1e-6)
+
+    # 2. Step-0 backward under gradient checkpointing flows non-zero grad into o_up; Step-1 flows into k_up/v_up/aux!
+    v_tr, a_tr = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
+    aux_tokens = torch.nn.Parameter(v_tr.hidden_states[:, s_vid:, :].detach().clone())
+    v_tr.hidden_states = torch.cat([v_tr.hidden_states[:, :s_vid, :].detach(), aux_tokens], dim=1)
+    ab.train()
+    _, a_out0 = driver.run_joint_loop(
+        v_tr, a_tr, use_gradient_checkpointing=True, depth_group=spec, depth_group_collector={}, aux_action_bridges=bridges
+    )
+    a_out0.payload.x_action.pow(2).mean().backward()
+    assert all(b.o_up.weight.grad is not None and float(b.o_up.weight.grad.abs().sum()) > 0.0 for b in bridges.bridges)
+    assert all(p.grad is None for p in vb.parameters())
+    assert all(p.grad is None for p in ab.parameters())
+
+    # Simulate one tiny SGD step on o_up -> verify k_up, v_up, and aux_tokens receive non-zero grads on Step 1!
+    with torch.no_grad():
+        for b in bridges.bridges:
+            b.o_up.weight.sub_(0.1 * b.o_up.weight.grad)
+    bridges.zero_grad()
+    aux_tokens.grad = None
+    v_tr2, a_tr2 = _make_joint_states(vb, ab, frames=2, num_query=spec.num_query_tokens)
+    v_tr2.hidden_states = torch.cat([v_tr2.hidden_states[:, :s_vid, :].detach(), aux_tokens], dim=1)
+    _, a_out1 = driver.run_joint_loop(
+        v_tr2, a_tr2, use_gradient_checkpointing=True, depth_group=spec, depth_group_collector={}, aux_action_bridges=bridges
+    )
+    a_out1.payload.x_action.pow(2).mean().backward()
+    assert all(b.k_up.weight.grad is not None and float(b.k_up.weight.grad.abs().sum()) > 0.0 for b in bridges.bridges)
+    assert all(b.v_up.weight.grad is not None and float(b.v_up.weight.grad.abs().sum()) > 0.0 for b in bridges.bridges)
+    assert aux_tokens.grad is not None and float(aux_tokens.grad.abs().sum()) > 0.0

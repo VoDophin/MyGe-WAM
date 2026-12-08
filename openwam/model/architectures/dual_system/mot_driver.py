@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Tuple
 
 import torch
+import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
@@ -188,6 +189,8 @@ class DualSystemMoTDriver:
         use_gradient_checkpointing_offload: bool = False,
         s_aux: int = 0,
         action_aux_gate_alpha: Optional[Tensor] = None,
+        aux_action_bridge: Optional[nn.Module] = None,
+        aux_bridge_scale: float = 1.0,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         if use_gradient_checkpointing and self.ab.training:
             return self._step_checkpointed(
@@ -198,6 +201,8 @@ class DualSystemMoTDriver:
                 offload=use_gradient_checkpointing_offload,
                 s_aux=s_aux,
                 action_aux_gate_alpha=action_aux_gate_alpha,
+                aux_action_bridge=aux_action_bridge,
+                aux_bridge_scale=aux_bridge_scale,
             )
         return self._step_impl(
             layer_id,
@@ -206,6 +211,8 @@ class DualSystemMoTDriver:
             attn_mask=attn_mask,
             s_aux=s_aux,
             action_aux_gate_alpha=action_aux_gate_alpha,
+            aux_action_bridge=aux_action_bridge,
+            aux_bridge_scale=aux_bridge_scale,
         )
 
     def _step_impl(
@@ -218,6 +225,8 @@ class DualSystemMoTDriver:
         suppress_inner_attn_ckpt: bool = False,
         s_aux: int = 0,
         action_aux_gate_alpha: Optional[Tensor] = None,
+        aux_action_bridge: Optional[nn.Module] = None,
+        aux_bridge_scale: float = 1.0,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Unwrapped per-layer body. See :meth:`step` for the public entry point.
 
@@ -255,10 +264,10 @@ class DualSystemMoTDriver:
         k_cat = torch.cat([k_v, k_a], dim=1)
         v_cat = torch.cat([v_v, v_a], dim=1)
 
-        if action_aux_gate_alpha is not None and s_aux > 0:
-            # Flamingo-MoT Exact Zero-Shock Residual Gate (WU-4):
+        if (action_aux_gate_alpha is not None or aux_action_bridge is not None) and s_aux > 0:
+            # Flamingo-MoT Exact Zero-Shock Residual Gate (WU-4) / GeMoActionBridge (v6):
             # Decouple Action->Aux attention so Aux keys NEVER dilute Action's Softmax
-            # denominator at Step 0 (beta=0 -> exact 0.000000 B0 delta, sech^2(0)=1 grad!).
+            # denominator at Step 0 (exact 0.000000 B0 delta at init!).
             prefix_len = k_v.shape[1] - s_video
             s_vid_only = s_video - s_aux
             aux_col_start = prefix_len + s_vid_only
@@ -286,11 +295,19 @@ class DualSystemMoTDriver:
                 mask_a_base = None
             k_aux = k_v[:, aux_col_start:aux_col_end]
             v_aux = v_v[:, aux_col_start:aux_col_end]
+            if aux_action_bridge is not None:
+                k_aux, v_aux = aux_action_bridge.adapt_kv(k_aux, v_aux)
 
             attn_a_base = self._mixed_attention(q_a, k_base, v_base, mask_a_base)
             attn_a_aux = self._mixed_attention(q_a, k_aux, v_aux, attn_mask=None)
-            gate = torch.tanh(action_aux_gate_alpha).to(dtype=attn_a_base.dtype, device=attn_a_base.device)
-            attn_a = attn_a_base + gate * attn_a_aux
+            if aux_action_bridge is not None:
+                delta_a = aux_action_bridge.project_out(attn_a_aux)
+                if aux_bridge_scale != 1.0:
+                    delta_a = delta_a * aux_bridge_scale
+                attn_a = attn_a_base + delta_a
+            else:
+                gate = torch.tanh(action_aux_gate_alpha).to(dtype=attn_a_base.dtype, device=attn_a_base.device)
+                attn_a = attn_a_base + gate * attn_a_aux
         else:
             q_cat = torch.cat([q_v, q_a], dim=1)
             # Contract: `run_joint_loop` pre-builds ``attn_mask`` once per forward and
@@ -318,6 +335,8 @@ class DualSystemMoTDriver:
         offload: bool,
         s_aux: int = 0,
         action_aux_gate_alpha: Optional[Tensor] = None,
+        aux_action_bridge: Optional[nn.Module] = None,
+        aux_bridge_scale: float = 1.0,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Run :meth:`_step_impl` under ``torch.utils.checkpoint``.
 
@@ -362,7 +381,7 @@ class DualSystemMoTDriver:
             local_vstate.rope_freqs = captured_freqs
             local_vstate.time_mod = captured_time_mod
             local_payload.x_action = ax
-            if gate_alpha is not None:
+            if gate_alpha is not None or aux_action_bridge is not None:
                 self._step_impl(
                     layer_id,
                     local_vstate,
@@ -371,6 +390,8 @@ class DualSystemMoTDriver:
                     suppress_inner_attn_ckpt=True,
                     s_aux=s_aux,
                     action_aux_gate_alpha=gate_alpha,
+                    aux_action_bridge=aux_action_bridge,
+                    aux_bridge_scale=aux_bridge_scale,
                 )
             else:
                 self._step_impl(
@@ -411,6 +432,8 @@ class DualSystemMoTDriver:
         collect_aux_readouts: bool = True,
         action_aux_gate_alphas: Optional[Tensor] = None,
         drop_future_video_for_action: bool = False,
+        aux_action_bridges: Optional[nn.Module] = None,
+        aux_bridge_scale: float = 1.0,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Run the full per-layer loop over both modalities.
 
@@ -516,6 +539,9 @@ class DualSystemMoTDriver:
             layer_gate = None if is_early else (
                 action_aux_gate_alphas[layer_id] if action_aux_gate_alphas is not None else None
             )
+            layer_bridge = None if is_early else (
+                aux_action_bridges.for_layer(layer_id) if aux_action_bridges is not None else None
+            )
             vstate, astate = self.step(
                 layer_id,
                 vstate,
@@ -525,6 +551,8 @@ class DualSystemMoTDriver:
                 use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
                 s_aux=s_3d,
                 action_aux_gate_alpha=layer_gate,
+                aux_action_bridge=layer_bridge,
+                aux_bridge_scale=aux_bridge_scale,
             )
             if layer_id in readout_layers:
                 # Post-block hidden states of the 3D slice, still on the graph.
