@@ -385,6 +385,7 @@ def test_v6_aux_action_bridge_zero_shock_grad_and_hnfv() -> None:
 
     torch.manual_seed(19)
     driver, vb, ab = _make_driver(num_layers=4, dim=32)
+    driver.attention_mask_mode = "mutual"
     vb.requires_grad_(False)
     ab.requires_grad_(False)
     spec = DepthGroupSpec(
