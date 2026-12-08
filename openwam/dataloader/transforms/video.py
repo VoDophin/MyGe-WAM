@@ -221,17 +221,18 @@ def apply_asymmetric_ood_student_aug(
     blur_prob: float = 0.25,
     cutout_prob: float = 0.35,
     future_blur_prob: float = 0.0,
+    rich_dr: bool = False,
     rng: Optional[random.Random] = None,
 ) -> list:
     """Temporally-consistent OOD appearance perturbation for student video ONLY.
 
     Never mutates ``frames`` in-place so frozen geometric/motion teachers (DA3 /
     CoTracker3) still receive 100% clean RGB targets while the student WAM sees
-    strong lighting/texture/blur/distractor shifts (Mutual-GeMo-WAM v4/v5).
-    When ``future_blur_prob > 0`` (v5), future frames ``frames[1:]`` optionally
-    receive an extra Gaussian blur mimicking Wan2.2's real test-time OOD
-    imagination blur while keeping ``frames[0]`` sharp-OOD and keeping the
-    attention mask 100% identical between train and test.
+    strong lighting/texture/blur/distractor shifts (Mutual-GeMo-WAM v4/v5/v7).
+    When ``rich_dr=True`` (v7), adds temporally-consistent RGB color-temperature
+    tinting, 2D directional illumination gradients/shadows, multi-patch tabletop
+    clutter distractors, and mild Gaussian sensor noise while preserving exact
+    pixel geometry so 3D depth, optical flow, and 6-DoF action targets stay exact.
     """
     if not frames:
         return frames
@@ -244,17 +245,43 @@ def apply_asymmetric_ood_student_aug(
     future_blur_radius = (
         r.uniform(2.0, 4.0) if (future_blur_prob > 0.0 and len(frames) > 1 and r.random() < future_blur_prob) else 0.0
     )
+    w0, h0 = frames[0].size
     patches = []
-    if r.random() < cutout_prob:
-        w, h = frames[0].size
-        n_patches = r.randint(1, 2)
+    eff_cutout_prob = 0.55 if rich_dr else cutout_prob
+    if r.random() < eff_cutout_prob:
+        n_patches = r.randint(2, 5) if rich_dr else r.randint(1, 2)
         for _ in range(n_patches):
-            pw = max(8, int(w * r.uniform(0.06, 0.14)))
-            ph = max(8, int(h * r.uniform(0.06, 0.14)))
-            px = r.randint(0, max(0, w - pw))
-            py = r.randint(0, max(0, h - ph))
+            pw = max(8, int(w0 * r.uniform(0.05, 0.15)))
+            ph = max(8, int(h0 * r.uniform(0.05, 0.15)))
+            px = r.randint(0, max(0, w0 - pw))
+            py = r.randint(0, max(0, h0 - ph))
             color = (r.randint(0, 255), r.randint(0, 255), r.randint(0, 255))
             patches.append((px, py, pw, ph, color))
+
+    # Rich DR (v7): temporally consistent RGB tint + 2D directional lighting gradient + mild sensor noise
+    rgb_gains = None
+    grad_map = None
+    noise_std = 0.0
+    if rich_dr:
+        import numpy as np
+
+        if r.random() < 0.75:
+            rgb_gains = np.array(
+                [r.uniform(0.75, 1.25), r.uniform(0.78, 1.22), r.uniform(0.75, 1.25)],
+                dtype=np.float32,
+            )
+        if r.random() < 0.55:
+            xs = np.linspace(0.0, 1.0, w0, dtype=np.float32)[None, :]
+            ys = np.linspace(0.0, 1.0, h0, dtype=np.float32)[:, None]
+            angle = r.uniform(0.0, 2.0 * 3.14159265)
+            proj = xs * float(np.cos(angle)) + ys * float(np.sin(angle))
+            proj = (proj - float(proj.min())) / max(float(proj.max() - proj.min()), 1e-6)
+            lo = r.uniform(0.60, 0.90)
+            hi = r.uniform(1.05, 1.35)
+            grad_map = (lo + (hi - lo) * proj)[..., None].astype(np.float32)
+        if r.random() < 0.35:
+            noise_std = r.uniform(2.0, 7.5)
+        np_rng = np.random.default_rng(r.randint(0, 2**31 - 1)) if noise_std > 0.0 else None
 
     out = []
     for idx, frame in enumerate(frames):
@@ -264,6 +291,17 @@ def apply_asymmetric_ood_student_aug(
         img = ImageEnhance.Color(img).enhance(s_factor)
         if do_gray:
             img = ImageOps.grayscale(img).convert(img.mode)
+        if rich_dr and (rgb_gains is not None or grad_map is not None or noise_std > 0.0):
+            import numpy as np
+
+            arr = np.asarray(img.convert("RGB"), dtype=np.float32)
+            if rgb_gains is not None:
+                arr = arr * rgb_gains
+            if grad_map is not None and grad_map.shape[:2] == arr.shape[:2]:
+                arr = arr * grad_map
+            if noise_std > 0.0 and np_rng is not None:
+                arr = arr + np_rng.normal(0.0, noise_std, size=arr.shape).astype(np.float32)
+            img = Image.fromarray(np.clip(arr, 0.0, 255.0).astype(np.uint8), mode="RGB")
         if blur_radius > 0.0:
             img = img.filter(ImageFilter.GaussianBlur(radius=blur_radius))
         if idx > 0 and future_blur_radius > 0.0:

@@ -374,6 +374,8 @@ def _build_torch_gemo_symbols():
             action_aux_bridge_rank=int(block.get("action_aux_bridge_rank", 0) or 0),
             high_noise_future_video_prob=float(block.get("high_noise_future_video_prob", 0.0)),
             high_noise_future_video_min_sigma=float(block.get("high_noise_future_video_min_sigma", 0.85)),
+            direct_video_repa=bool(block.get("direct_video_repa", False)),
+            student_ood_rich_dr=bool(block.get("student_ood_rich_dr", False)),
             horizons=horizons,
             flow_teacher=str(block.get("flow_teacher", "cotracker3_offline")),
             flow_teacher_ckpt=block.get("flow_teacher_ckpt"),

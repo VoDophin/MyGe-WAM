@@ -171,6 +171,14 @@ class OpenWAMTrainer:
                         "Frozen %s weights only (requires_grad=False; grad flow preserved for aux queries & Flamingo gates)",
                         _sub_name,
                     )
+        if getattr(self.architecture, "lora_spec", None) is not None:
+            from openwam.model.architectures.utils.lora import unfreeze_lora_params
+
+            n_lora_tensors = unfreeze_lora_params(self.architecture)
+            logger.info(
+                "Unfroze %d LoRA adapter weight tensors (base B0 weights remain frozen).",
+                n_lora_tensors,
+            )
 
         # Initialize all schedulers (video + action) inside architecture
         self.architecture.init_training_schedulers(1000)
@@ -195,15 +203,28 @@ class OpenWAMTrainer:
         # When an aux stream is enabled for matched-capacity no-distillation control
         # (lambda_aux == 0), freeze its unused readout heads so DeepSpeed ZeRO-2 never
         # leaks unreduced gradient buckets for parameters that receive no distillation grad.
-        for _lam, _stream_attr in (
-            (self.lambda_3d, "depth_group_stream"),
-            (self.lambda_flow, "flow_group_stream"),
-            (self.lambda_dino, "dino_group_stream"),
-            (self.lambda_gemo, "gemo_group_stream"),
-            (self.lambda_vjepa, "vjepa_group_stream"),
+        for _lam, _stream_attr, _spec_attr in (
+            (self.lambda_3d, "depth_group_stream", "depth_group_spec"),
+            (self.lambda_flow, "flow_group_stream", "flow_group_spec"),
+            (self.lambda_dino, "dino_group_stream", "dino_group_spec"),
+            (self.lambda_gemo, "gemo_group_stream", "gemo_group_spec"),
+            (self.lambda_vjepa, "vjepa_group_stream", "vjepa_group_spec"),
         ):
+            _stream_mod = getattr(self.architecture, _stream_attr, None)
+            _spec_obj = getattr(self.architecture, _spec_attr, None)
+            if _stream_mod is not None and _spec_obj is not None and bool(getattr(_spec_obj, "direct_video_repa", False)):
+                for _unused_attr in ("query_stream", "aux_gate", "aux_action_bridge"):
+                    _u_mod = getattr(_stream_mod, _unused_attr, None)
+                    if _u_mod is not None:
+                        _u_mod.requires_grad_(False)
+                _alpha_p = getattr(_stream_mod, "action_aux_gate_alpha", None)
+                if _alpha_p is not None:
+                    _alpha_p.requires_grad_(False)
+                logger.info(
+                    "Frozen unused %s aux-slot modules (direct_video_repa=True uses VideoDiT hidden states directly).",
+                    _stream_attr,
+                )
             if _lam == 0.0:
-                _stream_mod = getattr(self.architecture, _stream_attr, None)
                 if _stream_mod is not None:
                     for _rd_attr in ("readout", "depth_readout", "flow_readout", "temporal_depth_readouts"):
                         _rd_mod = getattr(_stream_mod, _rd_attr, None)

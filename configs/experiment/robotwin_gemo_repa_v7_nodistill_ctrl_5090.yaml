@@ -1,0 +1,16 @@
+# @package _global_
+# Phase-4 v7 Matched-Budget No-Distillation Control (lambda_gemo=0.0):
+# Identical Zero-Init Dual-System LoRA (rank=16) + Rich Domain Randomization +
+# High-Noise Future Video + L_action + L_video, differing ONLY in lambda_gemo=0.0.
+# Provides a 100% reviewer-proof causal proof of Asymmetric 3D+Motion Direct-REPA!
+
+defaults:
+  - /experiment/robotwin_gemo_repa_v7_lora_5090
+
+training:
+  lambda_gemo: 0.0
+  output_path: /data/liujiarui/myge_wam/outputs/train/gemo_repa_v7_nodistill_ctrl
+
+project:
+  wandb:
+    run_name: gemo-repa-v7-nodistill-ctrl

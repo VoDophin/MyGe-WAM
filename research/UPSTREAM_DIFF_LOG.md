@@ -87,6 +87,8 @@
 | `openwam/model/architectures/dual_system/scene_flow_3d.py` | E3.3 / PR-3 | 2D 光流 + DA3 度量深度抬升为尺度不变 3D 场景流 `(Δx, Δy, Δlog_z)` 目标构建器。 |
 | `openwam/model/architectures/dual_system/temporal_geometry.py` | P06 / PR-3 | 多关键帧 3D 几何与帧间几何差分损失。 |
 | `openwam/model/architectures/dual_system/video_prior_schedule.py` | Track B / PR-3 | `lambda_video` 余弦/线性退火调度器。 |
+| `openwam/model/architectures/dual_system/aux_action_bridge.py` | v6 / PR-3 | 零初始化分层跨模态 `Aux -> Action` 翻译桥（`K/V` 低秩适配 + 零初始化输出投影）。 |
+| `openwam/model/architectures/utils/lora.py` | v7 / PR-3 | 零外部依赖的零初始化 `LoRALinear(nn.Linear)`（保持 `B0` `state_dict` 键名 100% 兼容、支持热启动与推理权重合并）。 |
 
 ### 3.2 新增配置、评测与工程工具（`configs/`、`scripts/`）
 

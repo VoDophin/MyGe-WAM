@@ -434,6 +434,8 @@ class DualSystemMoTDriver:
         drop_future_video_for_action: bool = False,
         aux_action_bridges: Optional[nn.Module] = None,
         aux_bridge_scale: float = 1.0,
+        repa_readout_layers: Optional[frozenset] = None,
+        repa_collector: Optional[dict] = None,
     ) -> Tuple["BlockLoopState", "ActionState"]:
         """Run the full per-layer loop over both modalities.
 
@@ -557,6 +559,10 @@ class DualSystemMoTDriver:
             if layer_id in readout_layers:
                 # Post-block hidden states of the 3D slice, still on the graph.
                 depth_group_collector[layer_id] = vstate.hidden_states[:, s_video:, :]
+            if repa_readout_layers and repa_collector is not None and layer_id in repa_readout_layers:
+                # Direct Video-Trunk REPA (v7): tap VideoDiT's own first-frame hidden states
+                # (exact native spatial grid, zero extra aux tokens).
+                repa_collector[layer_id] = vstate.hidden_states[:, :tokens_per_frame, :]
         return vstate, astate
 
     @torch.no_grad()

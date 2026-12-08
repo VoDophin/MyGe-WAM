@@ -284,6 +284,37 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 )
             self.vjepa_group_stream = VjepaGroupStream(self.vjepa_group_spec)
 
+        # Optional Zero-Init Dual-System LoRA (v7): wraps matching nn.Linear
+        # layers in-place while preserving exact B0 state-dict keys.
+        from openwam.model.architectures.utils.lora import inject_lora, lora_spec_from_config
+
+        self.lora_spec = lora_spec_from_config(cfg)
+        if self.lora_spec is not None:
+            n_v, n_a = 0, 0
+            if self.lora_spec.apply_to_video and self.video_backbone is not None:
+                _vdit = getattr(self.video_backbone, "dit", None)
+                if _vdit is not None:
+                    n_v = inject_lora(
+                        _vdit,
+                        target_suffixes=self.lora_spec.video_targets,
+                        rank=self.lora_spec.rank,
+                        alpha=self.lora_spec.alpha,
+                    )
+            if self.lora_spec.apply_to_action and self.action_backbone is not None:
+                n_a = inject_lora(
+                    self.action_backbone,
+                    target_suffixes=self.lora_spec.action_targets,
+                    rank=self.lora_spec.rank,
+                    alpha=self.lora_spec.alpha,
+                )
+            logger.info(
+                "Injected Zero-Init LoRA (rank=%d, alpha=%.1f): %d VideoDiT + %d ActionDiT linear layers.",
+                self.lora_spec.rank,
+                self.lora_spec.alpha,
+                n_v,
+                n_a,
+            )
+
     @property
     def depth_group_predictions(self) -> list[Tensor] | None:
         """3D readout predictions ``[(B, 480, 2048) x 4]`` from the last forward.
@@ -816,6 +847,11 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             return
 
         aux_spec, aux_stream_compile = self._active_aux_spec_and_stream()
+        if aux_spec is not None and bool(getattr(aux_spec, "direct_video_repa", False)):
+            # Direct Video-Trunk REPA (v7) uses ZERO aux tokens at eval time,
+            # so fall straight through to B0's native compiled MoT joint loop.
+            aux_spec = None
+            aux_stream_compile = None
         if aux_spec is not None:
             allow_aux_eval = as_bool(
                 cfg_get(
@@ -1010,9 +1046,17 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
         )
 
-        # --- Aux stream: append the block to the shared trunk (R-P1 path 1)
+        # --- Aux stream: append the block to the shared trunk (R-P1 path 1),
+        # OR tap VideoDiT's own first-frame hidden states directly (v7 REPA).
+        direct_repa = bool(depth_group is not None and getattr(depth_group, "direct_video_repa", False))
         depth_group_collector: dict | None = None
-        if depth_group is not None and aux_stream is not None:
+        repa_readout_layers: frozenset | None = None
+        repa_collector: dict | None = None
+        if direct_repa:
+            if self.training and aux_stream is not None:
+                repa_readout_layers = frozenset(int(l) for l in depth_group.readout_layers)
+                repa_collector = {}
+        elif depth_group is not None and aux_stream is not None:
             # The depth arm has always injected noise on every forward,
             # inference included (each of the 30 denoising steps draws a fresh
             # block). The flow arm keeps that at train time but defaults to a
@@ -1048,7 +1092,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             depth_group_collector = {}
 
         compiled_loop = getattr(self, "_compiled_mot_run_joint_loop", None)
-        if depth_group is not None and compiled_loop is not None:
+        if depth_group is not None and (not direct_repa) and compiled_loop is not None:
             # Collecting the aux slice into a caller-owned dict every layer is
             # not traceable; aux-stream models always run the eager loop.
             # Clear the handle so this warning fires once rather than on every denoising step.
@@ -1057,6 +1101,10 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 "Aux stream is enabled: bypassing the compiled MoT joint loop "
                 "(per-layer readout collection is not compile-safe). Running eager."
             )
+            compiled_loop = None
+        if direct_repa and self.training:
+            # During training we collect VideoDiT hidden states for REPA heads;
+            # keep compiled_loop intact for eval!
             compiled_loop = None
 
         action_aux_gate_alphas = (
@@ -1076,10 +1124,11 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
             fv_drop_prob = float(getattr(depth_group, "future_video_drop_prob", 0.0) or 0.0)
             if fv_drop_prob > 0.0 and bool(torch.rand(()).item() < fv_drop_prob):
                 drop_future_video_for_action = True
+        driver_depth_group = None if direct_repa else depth_group
         compiled_aux_loop = getattr(self, "_compiled_mot_run_joint_loop_aux", None)
         used_compiled_aux = False
         if (
-            depth_group is not None
+            driver_depth_group is not None
             and compiled_aux_loop is not None
             and not self.training
             and not use_gradient_checkpointing
@@ -1096,12 +1145,14 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     astate,
                     use_gradient_checkpointing=use_gradient_checkpointing,
                     use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
-                    depth_group=depth_group,
+                    depth_group=driver_depth_group,
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
                     drop_future_video_for_action=drop_future_video_for_action,
                     aux_action_bridges=aux_action_bridges,
                     aux_bridge_scale=aux_bridge_scale,
+                    repa_readout_layers=repa_readout_layers,
+                    repa_collector=repa_collector,
                 )
         elif compiled_loop is not None and not use_gradient_checkpointing and not use_gradient_checkpointing_offload:
             try:
@@ -1114,12 +1165,14 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     astate,
                     use_gradient_checkpointing=use_gradient_checkpointing,
                     use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
-                    depth_group=depth_group,
+                    depth_group=driver_depth_group,
                     depth_group_collector=depth_group_collector,
                     action_aux_gate_alphas=action_aux_gate_alphas,
                     drop_future_video_for_action=drop_future_video_for_action,
                     aux_action_bridges=aux_action_bridges,
                     aux_bridge_scale=aux_bridge_scale,
+                    repa_readout_layers=repa_readout_layers,
+                    repa_collector=repa_collector,
                 )
         else:
             vstate, astate = driver.run_joint_loop(
@@ -1127,16 +1180,30 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                 astate,
                 use_gradient_checkpointing=use_gradient_checkpointing,
                 use_gradient_checkpointing_offload=use_gradient_checkpointing_offload,
-                depth_group=depth_group,
+                depth_group=driver_depth_group,
                 depth_group_collector=depth_group_collector,
                 action_aux_gate_alphas=action_aux_gate_alphas,
                 drop_future_video_for_action=drop_future_video_for_action,
                 aux_action_bridges=aux_action_bridges,
                 aux_bridge_scale=aux_bridge_scale,
+                repa_readout_layers=repa_readout_layers,
+                repa_collector=repa_collector,
             )
 
         # --- Aux stream: project the collected features, then strip the block
-        if depth_group is not None and aux_stream is not None:
+        if direct_repa and self.training and aux_stream is not None and repa_collector:
+            predictions = aux_stream.predict(repa_collector)
+            if aux_is_flow:
+                self._flow_group_predictions = predictions
+            elif aux_is_dino:
+                self._dino_group_predictions = predictions
+            elif aux_is_gemo:
+                self._gemo_group_predictions = predictions
+            elif aux_is_vjepa:
+                self._vjepa_group_predictions = predictions
+            else:
+                self._depth_group_predictions = predictions
+        elif (not direct_repa) and depth_group is not None and aux_stream is not None:
             if not used_compiled_aux:
                 predictions = aux_stream.predict(depth_group_collector or {})
                 if aux_is_flow:

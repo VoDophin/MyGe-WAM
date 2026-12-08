@@ -439,6 +439,15 @@ class DepthGroupSpec:
     #: attention masks 100% identical between train and test. 0.0 = R1 default.
     high_noise_future_video_prob: float = 0.0
     high_noise_future_video_min_sigma: float = 0.85
+    #: GeMo-REPA v7 opt-in: align VideoDiT's own first-frame hidden states
+    #: ``vstate.hidden_states[:, :tokens_per_frame, :]`` directly to clean
+    #: DA3 + CoTracker3 teachers with ZERO extra aux tokens at train or eval
+    #: (0 ms inference overhead, native B0 attention mask & speed).
+    direct_video_repa: bool = False
+    #: GeMo-REPA v7 opt-in: upgrade student OOD augmentation with temporally
+    #: consistent RGB color-temperature tint, 2D directional illumination
+    #: gradient/shadow, multi-distractor clutter patches, and mild sensor noise.
+    student_ood_rich_dr: bool = False
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -746,6 +755,8 @@ def depth_group_spec_from_config(
         action_aux_bridge_rank=int(block.get("action_aux_bridge_rank", 0) or 0),
         high_noise_future_video_prob=float(block.get("high_noise_future_video_prob", 0.0)),
         high_noise_future_video_min_sigma=float(block.get("high_noise_future_video_min_sigma", 0.85)),
+        direct_video_repa=bool(block.get("direct_video_repa", False)),
+        student_ood_rich_dr=bool(block.get("student_ood_rich_dr", False)),
     )
 
 

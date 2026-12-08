@@ -446,3 +446,124 @@ def test_v6_aux_action_bridge_zero_shock_grad_and_hnfv() -> None:
     assert all(b.k_up.weight.grad is not None and float(b.k_up.weight.grad.abs().sum()) > 0.0 for b in bridges.bridges)
     assert all(b.v_up.weight.grad is not None and float(b.v_up.weight.grad.abs().sum()) > 0.0 for b in bridges.bridges)
     assert aux_tokens.grad is not None and float(aux_tokens.grad.abs().sum()) > 0.0
+
+
+def test_v7_lora_zero_init_key_parity_grad_and_merge() -> None:
+    """Verify v7 LoRALinear: exact B0 state-dict key parity, 0.0 Step-0 delta, isolated LoRA grads, and exact merge."""
+    lora_txt = (REPO_ROOT / "openwam/model/architectures/utils/lora.py").read_text(encoding="utf-8")
+    assert "class LoRALinear(nn.Linear):" in lora_txt
+    try:
+        import torch
+        import torch.nn as nn
+    except ImportError:
+        return
+
+    from openwam.model.architectures.utils.lora import (
+        LoRALinear,
+        inject_lora,
+        is_lora_param_key,
+        merge_lora_weights,
+        unfreeze_lora_params,
+    )
+
+    class _ToyBlock(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.self_attn = nn.Module()
+            self.self_attn.q = nn.Linear(32, 32)
+            self.self_attn.k = nn.Linear(32, 32)
+            self.self_attn.v = nn.Linear(32, 32)
+            self.self_attn.o = nn.Linear(32, 32)
+            self.mlp = nn.Linear(32, 32)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.mlp(self.self_attn.o(self.self_attn.q(x) + self.self_attn.k(x) + self.self_attn.v(x)))
+
+    torch.manual_seed(7)
+    base_model = _ToyBlock()
+    base_sd = {k: v.clone() for k, v in base_model.state_dict().items()}
+    x = torch.randn(2, 5, 32)
+    with torch.no_grad():
+        y_base = base_model(x)
+
+    lora_model = _ToyBlock()
+    n_wrapped = inject_lora(lora_model, rank=4, alpha=8.0)
+    assert n_wrapped == 4
+    assert isinstance(lora_model.self_attn.q, LoRALinear)
+    assert not isinstance(lora_model.mlp, LoRALinear)
+
+    # Exact B0 key parity: loading base_sd leaves ONLY *.lora_{A,B}.weight missing and zero unexpected
+    missing, unexpected = lora_model.load_state_dict(base_sd, strict=False)
+    assert not unexpected
+    assert len(missing) == 8 and all(is_lora_param_key(k) for k in missing)
+
+    # Step 0 must be bit-identical to base model
+    with torch.no_grad():
+        y_step0 = lora_model(x)
+    assert torch.allclose(y_base, y_step0, atol=0.0, rtol=0.0)
+
+    # Freeze all then unfreeze_lora_params -> ONLY lora_A/lora_B receive grads
+    lora_model.requires_grad_(False)
+    assert unfreeze_lora_params(lora_model) == 8
+    y_tr = lora_model(x)
+    y_tr.pow(2).mean().backward()
+    for name, p in lora_model.named_parameters():
+        if is_lora_param_key(name):
+            assert p.requires_grad
+            if name.endswith(".lora_B.weight"):
+                assert p.grad is not None and float(p.grad.abs().sum()) > 0.0
+        else:
+            assert not p.requires_grad and p.grad is None
+
+    # After non-zero LoRA update, merge_lora_weights must match unmerged forward identically
+    with torch.no_grad():
+        lora_model.self_attn.q.lora_B.weight.fill_(0.05)
+        y_unmerged = lora_model(x)
+        assert merge_lora_weights(lora_model) == 4
+        y_merged = lora_model(x)
+    assert torch.allclose(y_unmerged, y_merged, atol=1e-5, rtol=1e-5)
+
+
+def test_v7_direct_video_repa_and_rich_dr() -> None:
+    """Verify v7 direct_video_repa taps VideoDiT first-frame states with 0 aux tokens, and rich_dr preserves clean frames."""
+    try:
+        import random
+        from PIL import Image
+    except ImportError:
+        return
+
+    from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
+
+    clean = [Image.new("RGB", (64, 48), (110, 90, 170)) for _ in range(3)]
+    clean_bytes = [im.tobytes() for im in clean]
+    aug = apply_asymmetric_ood_student_aug(clean, rich_dr=True, blur_prob=0.0, rng=random.Random(123))
+    assert [im.tobytes() for im in clean] == clean_bytes
+    assert len(aug) == 3 and all(im.size == (64, 48) and im.mode == "RGB" for im in aug)
+    assert aug[0].tobytes() != clean_bytes[0]
+
+    try:
+        import torch
+    except ImportError:
+        return
+
+    from tests.test_depth_group_runtime import _make_driver, _make_joint_states
+
+    torch.manual_seed(23)
+    driver, vb, ab = _make_driver(num_layers=4, dim=32)
+    driver.attention_mask_mode = "mutual"
+    vstate, astate = _make_joint_states(vb, ab, frames=2, num_query=0)
+    tokens_per_frame = vstate.grid_height * vstate.grid_width
+    collector: dict[int, torch.Tensor] = {}
+    v_out, a_out = driver.run_joint_loop(
+        vstate,
+        astate,
+        depth_group=None,
+        repa_readout_layers=frozenset({1, 3}),
+        repa_collector=collector,
+    )
+    assert sorted(collector.keys()) == [1, 3]
+    assert all(tuple(t.shape) == (vstate.hidden_states.shape[0], tokens_per_frame, 32) for t in collector.values())
+    assert v_out.hidden_states.shape[1] == 2 * tokens_per_frame  # zero aux tokens!
+    loss = sum(t.pow(2).mean() for t in collector.values()) + a_out.payload.x_action.pow(2).mean()
+    loss.backward()
+    assert any(p.grad is not None and float(p.grad.abs().sum()) > 0.0 for p in vb.parameters())

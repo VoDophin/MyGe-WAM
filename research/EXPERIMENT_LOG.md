@@ -344,6 +344,27 @@
   - **揭示两大核心机理根因（直接催生 `v6`）**：
     1. **表征→动作子空间错位**：双锁 `VideoDiT + ActionDiT` 下仅靠每层 1 个标量 `tanh(α_l)` 无法把 DA3+CoTracker3 3D/运动表征翻译到冻结 `ActionDiT` 的 RGB 注意力子空间 → **`v6` 引入 Layers `14..29` 零初始化跨模态桥 `GeMoActionBridge (rank=64, 15.8M)`**；
     2. **训练期 GT 未来帧作弊 + 梯度 230:1 失衡**：训练期 `loss_action ≈ 0.0004` 被 `loss_gemo ≈ 0.0915` 淹没 → **`v6` 引入 60% 高噪未来帧对齐（`high_noise_future_video_prob=0.60, sigma>=0.85`，零掩码失配）+ `lambda_gemo=0.04`**。
+  - **补齐的 `v5` Clean 与 `v5_nodistill_ctrl` OOD 完整 150 集对照（2026-12-08 15:46–19:02）**：
+    - `v5` 6 任务 `demo_clean` 总分 **`107/150 = 71.3%`**（vs `B0` Clean `115/150 = 76.7%`，`-5.3 pp`：`lift_pot 25/25`, `put_bottles_dustbin 22/25`, `put_object_cabinet 19/25`, `handover_block 21/25`, `hanging_mug 5/25`, `turn_switch 15/25`）。
+    - `v5_nodistill_ctrl`（`lambda_gemo=0.0`, `1600/1600` 步，`GPU 4` 显存稳锁 `16.25 GiB`）6 任务 `demo_randomized` OOD 总分 **`104/150 = 69.3%`**（`lift_pot 24/25`, `put_bottles_dustbin 24/25`, `put_object_cabinet 19/25`, `handover_block 17/25`, `hanging_mug 12/25`, `turn_switch 8/25`；与 `B0` 127 对配对 `6 vs 10, p=0.4545`），与 `v5`（`105/150`）仅差 1 条，直接证伪了冻结双主干+标量门控的表征翻译能力。
+
+### `PHASE3-V6-TRAIN-001` & `PHASE3-V6-EVAL-001`: `Mutual-GeMo-WAM v6` (`GeMoActionBridge rank=64` + `HNFV σ≥0.85`) 完整 150 集 OOD 闭环与冻结主干天花板诊断（2026-12-08 13:00–21:25）
+- **Git 溯源**：commit `f2449fa`（tag `exp/mutual-gemo-v6-bridge-hnfv-r1`），双卡 RTX 5090 (`GPU 1+2`) `1200/1200` 步完赛（`3h 26m 24s`，显存 `16.87 GiB/GPU`，`lr=1.50e-5`, `loss=0.0439`，`checkpoint_step_{600,1200}.safetensors`）。
+- **开环里程碑（`eval_v6_alpha_sweep.py`, 同 15 帧、同种子 42）**：
+  - 首次在原生 `γ=1.00` 下实现开环 OOD MAE（`0.007747` vs 纯 `B0` `0.007806`, `-0.8%`）与 OOD MSE（`0.000249` vs `0.000327`, **`-23.9%`**）双双击败纯 `B0`，Clean MSE 亦降 `-13.0%`（`0.000181` vs `0.000208`）；`GeMoActionBridge` 在 L14–29 全面开启（`o_up` 范数 `0.74–1.49`）。
+- **150 集 `demo_randomized` (OOD) 全量闭环与配对 McNemar 统计**：
+  - 总分 **`104/150 = 69.3%`**（`lift_pot 24/25`, `put_bottles_dustbin 24/25 (+4pp vs B0)`, `put_object_cabinet 19/25`, `handover_block 18/25`, `turn_switch 12/25 (**+16pp vs v4/v5_ctrl, +8pp vs v5!**)`, `hanging_mug 7/25`）。
+  - 与 `B0` 123 对同种子配对：`v6` 赢 8 / `B0` 赢 10（精确 McNemar `p=0.8145`，统计学上与 `B0` 无显著差异）；除 `hanging_mug`（`2 vs 5`）外其余 5 项 `v6` 配对 `6 vs 5` 领先 `B0`！与 `v5_ctrl` 配对在 `turn_switch` 上 `3 vs 0` 完胜，与 `v4` 配对 `6 vs 2` 大胜。
+  - `demo_clean` 亮点：`handover_block` 斩获 **`25/25 = 100.0%`（+12pp vs `B0` `22/25`）**，`lift_pot 25/25`，`put_object_cabinet 19/25`，`put_bottles_dustbin 21/25`，`turn_switch 12/25`（`hanging_mug` 跑至 `6/18=33.3%`，`γ=0.50` OOD `hanging_mug` 跑至 `6/16=37.5%`，待回连回收终态）。
+- **根本机理结论（直接催生 `v7` 架构跃迁）**：
+  - 跨越 `v2–v6` 共 5 代旁路实验（累计 >1,050 集真实闭环）表明：**在 `VideoDiT (5B)` 与 `ActionDiT (1B)` 全部冻结的前提下，粗粒度 `24×20` 旁路辅助槽位存在本质上限（始终停留在 `104–107/150` vs `B0 111/150`）**——冻结的 `VideoDiT` 无法获得真实 OOD 视觉不变性，而旁路注入难以避免对亚厘米级 6-DoF 对准（`hanging_mug`）的轻微扰动。
+
+### `PHASE4-V7-DESIGN-001`: `GeMo-REPA v7` — 非对称 OOD 原位视频主干 REPA + 零初始化双系统 LoRA + 富域随机化（2026-12-08 21:30）
+- **核心架构跃迁**：彻底抛弃冻结主干旁路槽位，转向 **0 推理额外 Token / 0 ms 额外延迟** 的原位表征对齐：
+  1. **Zero-Init Dual-System LoRA (`openwam/model/architectures/utils/lora.py`)**：子类化 `nn.Linear` 保持 `B0` 权重键名 100% 兼容，对 `VideoDiT` 与 `ActionDiT` 的 `self_attn.{q,k,v,o}` 注入 `rank=16, alpha=16`、`lora_B=0` 零初始化适配器（Step 0 与 `B0` 比特级一致，仅训 ~29M = 0.5% 参数）；
+  2. **Direct In-Place Video-Trunk REPA (`direct_video_repa: true`)**：训练与推理均**零额外辅助 Token**（100% 沿用 `B0` 原生注意力掩码与 `57.8 it/s` 编译推理循环），训练期直接抽取 `VideoDiT` 自身第 `[14, 19, 24, 29]` 层的首帧隐状态 `(B, 480, 3072)`，与 100% 干净首帧 `DA3METRIC-LARGE`（`frame_index=0`）+ 9 帧 `CoTracker3` 教师对齐；
+  3. **Rich Domain Randomization (`student_ood_rich_dr: true, p=0.75`)**：在严格保持像素几何对齐的前提下，新增时序一致的 RGB 色温偏色、2D 方向光照梯度/阴影、2–5 块多形态桌面杂物贴片与轻度传感器高斯噪声，配合 `lambda_action=1.0 + lambda_video=0.05 + lambda_gemo=0.05` 及高噪未来帧（`p=0.50, σ≥0.85`）；
+  4. **严格因果对照**：同步准备等预算无蒸馏对照 `robotwin_gemo_repa_v7_nodistill_ctrl_5090.yaml`（`lambda_gemo=0.0`，其余 LoRA/Rich-DR/HNFV 完全一致）。
 
 ---
 

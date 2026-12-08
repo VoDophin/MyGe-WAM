@@ -734,6 +734,8 @@ class BaseWAMArchitecture(ABC, nn.Module):
         if has_vlm:
             effective_missing = [k for k in effective_missing if not k.startswith(VLM_STATE_DICT_PREFIX)]
         if allow_missing_aux_stream:
+            from openwam.model.architectures.utils.lora import is_lora_param_key
+
             aux_prefixes = (
                 "depth_group_stream.",
                 "flow_group_stream.",
@@ -741,15 +743,15 @@ class BaseWAMArchitecture(ABC, nn.Module):
                 "gemo_group_stream.",
                 "vjepa_group_stream.",
             )
-            aux_missing = [k for k in effective_missing if k.startswith(aux_prefixes)]
+            aux_missing = [k for k in effective_missing if k.startswith(aux_prefixes) or is_lora_param_key(k)]
             if aux_missing:
                 logger.info(
-                    "[finetune] Warm-start leaving %d new auxiliary-stream parameter(s) randomly initialized "
+                    "[finetune] Warm-start leaving %d new auxiliary-stream/LoRA parameter(s) newly initialized "
                     "(first=%s).",
                     len(aux_missing),
                     aux_missing[0],
                 )
-            effective_missing = [k for k in effective_missing if not k.startswith(aux_prefixes)]
+            effective_missing = [k for k in effective_missing if not (k.startswith(aux_prefixes) or is_lora_param_key(k))]
 
         if effective_missing or unexpected:
             suffix = " (VLM keys excluded)" if has_vlm else ""
@@ -917,8 +919,8 @@ class BaseWAMArchitecture(ABC, nn.Module):
     # "takes 1 positional argument but 2 were given". This helper is pure
     # PIL -> tensor conversion with no autograd ops, so no_grad is dropped.
     @staticmethod
-    def _extract_depth_group_pixels(all_frames: list) -> torch.Tensor:
-        """Last (L-shaped) frame of every sample as ``(B, 1, 3, H, W)`` float RGB.
+    def _extract_depth_group_pixels(all_frames: list, *, frame_index: int = -1) -> torch.Tensor:
+        """Selected (default: last) L-shaped frame of every sample as ``(B, 1, 3, H, W)`` float RGB.
 
         The multimodal readers already emit **one assembled canvas per frame**
         (see ``openwam.dataloader.transforms.multiview.assemble_multiview_layout``
@@ -938,9 +940,9 @@ class BaseWAMArchitecture(ABC, nn.Module):
                     f"depth_group is enabled but sample {sample_index} carries no video frames; "
                     "the DA3 teacher needs the last frame of the window."
                 )
-            last = frames[-1]
+            last = frames[frame_index]
             if torch.is_tensor(last) and last.ndim == 4:  # (T, C, H, W) clip
-                last = last[-1]
+                last = last[frame_index]
 
             if isinstance(last, Image.Image):
                 # ``np.asarray`` on a PIL image is read-only; copy it so torch
@@ -1152,11 +1154,12 @@ class BaseWAMArchitecture(ABC, nn.Module):
             _future_blur_prob = (
                 float(getattr(_aux_spec, "student_ood_future_blur_prob", 0.0) or 0.0) if _aux_spec is not None else 0.0
             )
+            _rich_dr = bool(getattr(_aux_spec, "student_ood_rich_dr", False)) if _aux_spec is not None else False
             if _ood_prob > 0.0:
                 from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
 
                 student_frames = [
-                    apply_asymmetric_ood_student_aug(clip, future_blur_prob=_future_blur_prob)
+                    apply_asymmetric_ood_student_aug(clip, future_blur_prob=_future_blur_prob, rich_dr=_rich_dr)
                     if float(torch.rand(()).item()) < _ood_prob
                     else clip
                     for clip in all_frames
@@ -1208,7 +1211,10 @@ class BaseWAMArchitecture(ABC, nn.Module):
         # GeMo-WAM flagship arm (P03): needs both last-frame canvas pixels (DA3)
         # and full 9-frame window (CoTracker3) on the shared 480 query slots.
         if getattr(self, "gemo_group_spec", None) is not None:
-            inputs["depth_group_pixels"] = self._extract_depth_group_pixels(all_frames)
+            # Direct Video-Trunk REPA (v7) aligns VideoDiT's own first-frame (t=0) hidden
+            # states, so DA3 supervises frame 0 for exact spatio-temporal alignment.
+            _gemo_frame_idx = 0 if bool(getattr(self.gemo_group_spec, "direct_video_repa", False)) else -1
+            inputs["depth_group_pixels"] = self._extract_depth_group_pixels(all_frames, frame_index=_gemo_frame_idx)
             inputs["flow_group_frames"] = self._extract_flow_group_frames(all_frames)
         # V-JEPA 2.1 implicit world-latent arm (P05): needs full clip frames.
         if getattr(self, "vjepa_group_spec", None) is not None:
