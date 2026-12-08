@@ -34,7 +34,7 @@ model:
       enable: true
       direct_video_repa: true          # ZERO aux tokens! Aligns VideoDiT first-frame states directly!
       teacher_dim: 1024                # DA3METRIC-LARGE feature dim
-      grid_hw: [24, 20]
+      grid_hw: [12, 10]                # Exact Wan2.2-TI2V-5B 384x320 stride-32 latent grid (12x10 = 120 tokens)
       readout_layers: [14, 19, 24, 29]
       timestep_mode: inherit
       noise_std: 0.0
