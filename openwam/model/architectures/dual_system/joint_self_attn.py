@@ -1053,7 +1053,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
         repa_readout_layers: frozenset | None = None
         repa_collector: dict | None = None
         if direct_repa:
-            if self.training and aux_stream is not None:
+            if self.training and torch.is_grad_enabled() and aux_stream is not None:
                 repa_readout_layers = frozenset(int(l) for l in depth_group.readout_layers)
                 repa_collector = {}
         elif depth_group is not None and aux_stream is not None:

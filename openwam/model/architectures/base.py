@@ -1142,6 +1142,8 @@ class BaseWAMArchitecture(ABC, nn.Module):
             raise ValueError("Mixed reference images in batch: all samples must be consistent.")
 
         student_frames = all_frames
+        _any_ood_applied = False
+        _b0_anchor_enabled = False
         if self.training:
             _aux_spec = (
                 getattr(self, "gemo_group_spec", None)
@@ -1155,15 +1157,32 @@ class BaseWAMArchitecture(ABC, nn.Module):
                 float(getattr(_aux_spec, "student_ood_future_blur_prob", 0.0) or 0.0) if _aux_spec is not None else 0.0
             )
             _rich_dr = bool(getattr(_aux_spec, "student_ood_rich_dr", False)) if _aux_spec is not None else False
+            _clutter_prob_raw = (
+                float(getattr(_aux_spec, "student_ood_clutter_prob", -1.0)) if _aux_spec is not None else -1.0
+            )
+            _clutter_prob = None if _clutter_prob_raw < 0.0 else _clutter_prob_raw
+            _b0_anchor_enabled = _aux_spec is not None and (
+                float(getattr(_aux_spec, "b0_anchor_action_weight", 0.0) or 0.0) > 0.0
+                or float(getattr(_aux_spec, "b0_anchor_video_weight", 0.0) or 0.0) > 0.0
+            )
             if _ood_prob > 0.0:
                 from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
 
-                student_frames = [
-                    apply_asymmetric_ood_student_aug(clip, future_blur_prob=_future_blur_prob, rich_dr=_rich_dr)
-                    if float(torch.rand(()).item()) < _ood_prob
-                    else clip
-                    for clip in all_frames
-                ]
+                new_student_frames = []
+                for clip in all_frames:
+                    if float(torch.rand(()).item()) < _ood_prob:
+                        new_student_frames.append(
+                            apply_asymmetric_ood_student_aug(
+                                clip,
+                                future_blur_prob=_future_blur_prob,
+                                rich_dr=_rich_dr,
+                                clutter_prob=_clutter_prob,
+                            )
+                        )
+                        _any_ood_applied = True
+                    else:
+                        new_student_frames.append(clip)
+                student_frames = new_student_frames
 
         preprocessed = self.preprocess(
             frames=student_frames,
@@ -1171,6 +1190,21 @@ class BaseWAMArchitecture(ABC, nn.Module):
             vace_videos=all_vace_videos,
             ref_images=all_ref_images if ref_flags[0] else None,
         )
+        if _b0_anchor_enabled:
+            if _any_ood_applied:
+                clean_pre = self.preprocess(
+                    frames=all_frames,
+                    text=None,
+                    vace_videos=all_vace_videos,
+                    ref_images=all_ref_images if ref_flags[0] else None,
+                )
+                preprocessed["_b0_anchor_clean_input_latents"] = clean_pre["input_latents"]
+                if clean_pre.get("first_frame_latents") is not None:
+                    preprocessed["_b0_anchor_clean_first_frame_latents"] = clean_pre["first_frame_latents"]
+            else:
+                preprocessed["_b0_anchor_clean_input_latents"] = preprocessed["input_latents"]
+                if preprocessed.get("first_frame_latents") is not None:
+                    preprocessed["_b0_anchor_clean_first_frame_latents"] = preprocessed["first_frame_latents"]
 
         action_data = torch.cat(all_actions, dim=0) if all_actions[0] is not None else None
 
@@ -1483,6 +1517,8 @@ class BaseWAMArchitecture(ABC, nn.Module):
             vjepa_group_targets = self._vjepa_group_targets(inputs)
 
         # --- Joint forward pass ---
+        b0_clean_input_latents = inputs.pop("_b0_anchor_clean_input_latents", None)
+        b0_clean_first_frame_latents = inputs.pop("_b0_anchor_clean_first_frame_latents", None)
         forward_inputs = dict(inputs)
         proprio = forward_inputs.pop("proprio", None)
         proprio_mask = forward_inputs.pop("proprio_mask", None)
@@ -1498,6 +1534,47 @@ class BaseWAMArchitecture(ABC, nn.Module):
         # ``_append_proprio_context_token``. Internal-only key; pop'd there.
         if proprio_mask is not None:
             forward_inputs["_proprio_sample_mask"] = proprio_mask
+
+        # Zero-extra-VRAM B0-Anchored clean teacher forward (v8): run frozen base
+        # weights (LoRA bypassed via ``disable_lora``) on clean latents with the
+        # EXACT same video/action noise & timesteps so the OOD student learns to
+        # match B0's exact clean-frame action & video velocity (zero forgetting!).
+        _anchor_spec = (
+            getattr(self, "gemo_group_spec", None)
+            or getattr(self, "depth_group_spec", None)
+            or getattr(self, "flow_group_spec", None)
+            or getattr(self, "dino_group_spec", None)
+            or getattr(self, "vjepa_group_spec", None)
+        )
+        _b0_anchor_act_w = (
+            float(getattr(_anchor_spec, "b0_anchor_action_weight", 0.0) or 0.0) if _anchor_spec is not None else 0.0
+        )
+        _b0_anchor_vid_w = (
+            float(getattr(_anchor_spec, "b0_anchor_video_weight", 0.0) or 0.0) if _anchor_spec is not None else 0.0
+        )
+        b0_anchor_vid_pred = None
+        b0_anchor_act_pred = None
+        if self.training and b0_clean_input_latents is not None and (_b0_anchor_act_w > 0.0 or _b0_anchor_vid_w > 0.0):
+            from openwam.model.architectures.utils.lora import disable_lora
+
+            anchor_fwd = dict(forward_inputs)
+            anchor_latents = (1 - sigma_bc) * b0_clean_input_latents + sigma_bc * video_noise
+            if b0_clean_first_frame_latents is not None:
+                anchor_latents = anchor_latents.clone()
+                anchor_latents[:, :, 0:1] = b0_clean_first_frame_latents
+                anchor_fwd["first_frame_latents"] = b0_clean_first_frame_latents
+            anchor_fwd["input_latents"] = b0_clean_input_latents
+            anchor_fwd["latents"] = anchor_latents
+            with torch.no_grad(), disable_lora(self):
+                b0_anchor_vid_pred, b0_anchor_act_pred = self(
+                    noisy_actions if lambda_action > 0 else None,
+                    action_timesteps if lambda_action > 0 else None,
+                    proprio=proprio,
+                    use_gradient_checkpointing=False,
+                    use_gradient_checkpointing_offload=False,
+                    **anchor_fwd,
+                    timestep=video_timesteps,
+                )
 
         # Use ``self(...)`` (not ``self.forward(...)``) so ``nn.Module.__call__``
         # is invoked and any architecture-level forward-pre-hooks fire.
@@ -1582,6 +1659,27 @@ class BaseWAMArchitecture(ABC, nn.Module):
                     result[f"vjepa_{name}"] = value
                 for index, term in enumerate(per_layer):
                     result[f"loss_vjepa_q{index}"] = term.detach()
+            if _b0_anchor_act_w > 0.0 and b0_anchor_act_pred is not None and action_noise_pred is not None:
+                loss_b0_act = self._compute_action_loss(
+                    action_noise_pred,
+                    b0_anchor_act_pred.detach(),
+                    action_timestep_ids,
+                    action_scheduler,
+                    inputs,
+                    _device,
+                )
+                total = total + _b0_anchor_act_w * loss_b0_act
+                result["loss_b0_anchor_act"] = (_b0_anchor_act_w * loss_b0_act).detach()
+            if _b0_anchor_vid_w > 0.0 and b0_anchor_vid_pred is not None and video_noise_pred is not None:
+                loss_b0_vid = self._compute_video_loss(
+                    video_noise_pred,
+                    b0_anchor_vid_pred.detach(),
+                    video_timestep_ids,
+                    inputs,
+                    _device,
+                )
+                total = total + _b0_anchor_vid_w * loss_b0_vid
+                result["loss_b0_anchor_vid"] = (_b0_anchor_vid_w * loss_b0_vid).detach()
             result["loss"] = total
             return result
 

@@ -569,3 +569,74 @@ def test_v7_direct_video_repa_and_rich_dr() -> None:
     loss = sum(t.pow(2).mean() for t in collector.values()) + a_out.payload.x_action.pow(2).mean()
     loss.backward()
     assert v_in.grad is not None and float(v_in.grad[:, :tokens_per_frame, :].abs().sum()) > 0.0
+
+
+def test_v8_b0_anchor_disable_lora_and_no_occlusion_dr() -> None:
+    """Verify v8 disable_lora context manager, clutter_prob=0.0 no-occlusion DR, and spec fields."""
+    from openwam.model.architectures.dual_system.gemo_group import gemo_group_spec_from_config
+
+    spec = gemo_group_spec_from_config(
+        {
+            "gemo_group": {
+                "enable": True,
+                "direct_video_repa": True,
+                "grid_hw": [12, 10],
+                "student_ood_rich_dr": True,
+                "student_ood_clutter_prob": 0.0,
+                "b0_anchor_action_weight": 1.0,
+                "b0_anchor_video_weight": 0.05,
+            }
+        }
+    )
+    assert spec is not None
+    assert spec.student_ood_clutter_prob == 0.0
+    assert spec.b0_anchor_action_weight == 1.0
+    assert spec.b0_anchor_video_weight == 0.05
+
+    base_txt = (REPO_ROOT / "openwam/model/architectures/base.py").read_text(encoding="utf-8")
+    assert "_b0_anchor_clean_input_latents" in base_txt
+    assert "loss_b0_anchor_act" in base_txt and "loss_b0_anchor_vid" in base_txt
+
+    try:
+        import random
+        import numpy as np
+        from PIL import Image
+        import torch
+        import torch.nn as nn
+    except ImportError:
+        return
+
+    from openwam.dataloader.transforms.video import apply_asymmetric_ood_student_aug
+    from openwam.model.architectures.utils.lora import disable_lora, inject_lora
+
+    # 1. clutter_prob=0.0 guarantees uniform image stays spatially smooth (no opaque patches)
+    clean = [Image.new("RGB", (64, 48), (120, 120, 120)) for _ in range(2)]
+    aug = apply_asymmetric_ood_student_aug(
+        clean,
+        rich_dr=True,
+        blur_prob=0.0,
+        clutter_prob=0.0,
+        rng=random.Random(99),
+    )
+    arr = np.asarray(aug[0], dtype=np.float32)
+    # With no opaque rectangles, max adjacent pixel jump is tiny (only smooth gradient + mild sensor noise)
+    dx = np.abs(np.diff(arr, axis=1)).mean()
+    assert dx < 12.0, f"Unexpected sharp clutter edges with clutter_prob=0.0: mean dx={dx}"
+
+    # 2. disable_lora bypasses active LoRA weights identically to base linear and restores state cleanly
+    torch.manual_seed(31)
+    lin = nn.Linear(16, 16)
+    x = torch.randn(2, 16)
+    with torch.no_grad():
+        y_base = lin(x)
+    wrap = nn.Sequential(lin)
+    assert inject_lora(wrap, target_suffixes=("0",), rank=4, alpha=4.0) == 1
+    with torch.no_grad():
+        wrap[0].lora_B.weight.fill_(0.25)
+        y_lora = wrap(x)
+        assert not torch.allclose(y_lora, y_base, atol=1e-4)
+        with disable_lora(wrap):
+            y_disabled = wrap(x)
+        assert torch.allclose(y_disabled, y_base, atol=0.0, rtol=0.0)
+        y_restored = wrap(x)
+        assert torch.allclose(y_restored, y_lora, atol=0.0, rtol=0.0)

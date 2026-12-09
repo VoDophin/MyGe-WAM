@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import logging
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Iterable, Mapping, Optional, Sequence
+from typing import Iterable, Iterator, Mapping, Optional, Sequence
 
 import torch
 import torch.nn as nn
@@ -96,6 +97,7 @@ class LoRALinear(nn.Linear):
         self.alpha = float(alpha)
         self.scale = float(alpha) / float(rank)
         self.merged = False
+        self._lora_disabled = False
 
         dev = self.weight.device
         dt = self.weight.dtype
@@ -106,7 +108,7 @@ class LoRALinear(nn.Linear):
 
     def forward(self, x: Tensor) -> Tensor:
         base_out = F.linear(x, self.weight, self.bias)
-        if self.merged:
+        if self.merged or self._lora_disabled:
             return base_out
         return base_out + self.lora_B(self.lora_A(x)) * self.scale
 
@@ -183,6 +185,26 @@ def merge_lora_weights(root: nn.Module) -> int:
     return merged
 
 
+@contextmanager
+def disable_lora(root: nn.Module) -> Iterator[None]:
+    """Temporarily bypass all unmerged :class:`LoRALinear` adapters with zero extra VRAM.
+
+    Used by B0-Anchored GeMo-REPA (v8) inside ``torch.no_grad()`` to obtain the
+    exact frozen base-model (B0) prediction on clean frames without duplicating
+    backbone weights.
+    """
+    mods: list[tuple[LoRALinear, bool]] = []
+    for mod in root.modules():
+        if isinstance(mod, LoRALinear):
+            mods.append((mod, bool(mod._lora_disabled)))
+            mod._lora_disabled = True
+    try:
+        yield
+    finally:
+        for mod, prev in mods:
+            mod._lora_disabled = prev
+
+
 def is_lora_param_key(key: str) -> bool:
     """True for LoRA adapter keys tolerated as missing when warm-starting from a base checkpoint."""
     return key.endswith(".lora_A.weight") or key.endswith(".lora_B.weight")
@@ -192,6 +214,7 @@ __all__ = [
     "DEFAULT_LORA_TARGETS",
     "LoRALinear",
     "LoRASpec",
+    "disable_lora",
     "inject_lora",
     "is_lora_param_key",
     "lora_spec_from_config",

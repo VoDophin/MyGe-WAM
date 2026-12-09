@@ -448,6 +448,15 @@ class DepthGroupSpec:
     #: consistent RGB color-temperature tint, 2D directional illumination
     #: gradient/shadow, multi-distractor clutter patches, and mild sensor noise.
     student_ood_rich_dr: bool = False
+    #: GeMo-REPA v8 opt-in: override opaque clutter/cutout probability
+    #: (-1.0 = default behavior; 0.0 = disable rectangles so tiny 1-cm targets
+    #: like turn_switch are never occluded).
+    student_ood_clutter_prob: float = -1.0
+    #: GeMo-REPA v8 opt-in: zero-extra-VRAM self-anchoring weights that distill
+    #: frozen B0's exact clean-frame action/video velocity into the OOD-perturbed
+    #: LoRA student via ``disable_lora(self)`` inside ``torch.no_grad()``.
+    b0_anchor_action_weight: float = 0.0
+    b0_anchor_video_weight: float = 0.0
 
     def __post_init__(self) -> None:
         if self.num_query_tokens != self.grid_h * self.grid_w:
@@ -757,6 +766,9 @@ def depth_group_spec_from_config(
         high_noise_future_video_min_sigma=float(block.get("high_noise_future_video_min_sigma", 0.85)),
         direct_video_repa=bool(block.get("direct_video_repa", False)),
         student_ood_rich_dr=bool(block.get("student_ood_rich_dr", False)),
+        student_ood_clutter_prob=float(block.get("student_ood_clutter_prob", -1.0)),
+        b0_anchor_action_weight=float(block.get("b0_anchor_action_weight", 0.0)),
+        b0_anchor_video_weight=float(block.get("b0_anchor_video_weight", 0.0)),
     )
 
 

@@ -222,6 +222,7 @@ def apply_asymmetric_ood_student_aug(
     cutout_prob: float = 0.35,
     future_blur_prob: float = 0.0,
     rich_dr: bool = False,
+    clutter_prob: Optional[float] = None,
     rng: Optional[random.Random] = None,
 ) -> list:
     """Temporally-consistent OOD appearance perturbation for student video ONLY.
@@ -247,8 +248,11 @@ def apply_asymmetric_ood_student_aug(
     )
     w0, h0 = frames[0].size
     patches = []
-    eff_cutout_prob = 0.55 if rich_dr else cutout_prob
-    if r.random() < eff_cutout_prob:
+    if clutter_prob is not None:
+        eff_cutout_prob = max(0.0, float(clutter_prob))
+    else:
+        eff_cutout_prob = 0.55 if rich_dr else cutout_prob
+    if eff_cutout_prob > 0.0 and r.random() < eff_cutout_prob:
         n_patches = r.randint(2, 5) if rich_dr else r.randint(1, 2)
         for _ in range(n_patches):
             pw = max(8, int(w0 * r.uniform(0.05, 0.15)))
