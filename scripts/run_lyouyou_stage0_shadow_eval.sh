@@ -38,6 +38,7 @@ OFFLOAD_TEXT_ENCODER="auto"  # auto | true | false (auto=true when SRV_GPU==SIM_
 ACTION_SEES_FUTURE_VIDEO="unchanged"  # unchanged | true | false (shadow config override)
 FAST_FIRST_FRAME="unchanged"          # unchanged | true | false (shadow config override)
 AUX_GATE_SCALE="unchanged"            # unchanged | float (e.g. 0.25 test-time Flamingo gate calibration)
+LORA_SCALE="unchanged"                # unchanged | float (scales lora.alpha = rank * LORA_SCALE)
 PORT="8960"
 SRV_GPU=""
 SIM_GPU=""
@@ -59,6 +60,7 @@ while [[ $# -gt 0 ]]; do
         --action-sees-future-video) ACTION_SEES_FUTURE_VIDEO="$2"; shift 2 ;;
         --fast-first-frame) FAST_FIRST_FRAME="$2"; shift 2 ;;
         --aux-gate-scale) AUX_GATE_SCALE="$2"; shift 2 ;;
+        --lora-scale) LORA_SCALE="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
         --srv-gpu) SRV_GPU="$2"; shift 2 ;;
         --sim-gpu) SIM_GPU="$2"; shift 2 ;;
@@ -117,10 +119,10 @@ if [[ "${NOISE_MODE}" != "unchanged" ]]; then
         --ckpt-dir "${SHADOW_CKPT}" --mode "${NOISE_MODE}"
 fi
 
-if [[ "${ACTION_SEES_FUTURE_VIDEO}" != "unchanged" || "${FAST_FIRST_FRAME}" != "unchanged" || "${AUX_GATE_SCALE}" != "unchanged" ]]; then
-    PYTHONNOUSERSITE=1 "${OPENWAM_PYTHON_RO}" - "${SHADOW_CKPT}/config.yaml" "${ACTION_SEES_FUTURE_VIDEO}" "${FAST_FIRST_FRAME}" "${AUX_GATE_SCALE}" <<'PY'
+if [[ "${ACTION_SEES_FUTURE_VIDEO}" != "unchanged" || "${FAST_FIRST_FRAME}" != "unchanged" || "${AUX_GATE_SCALE}" != "unchanged" || "${LORA_SCALE}" != "unchanged" ]]; then
+    PYTHONNOUSERSITE=1 "${OPENWAM_PYTHON_RO}" - "${SHADOW_CKPT}/config.yaml" "${ACTION_SEES_FUTURE_VIDEO}" "${FAST_FIRST_FRAME}" "${AUX_GATE_SCALE}" "${LORA_SCALE}" <<'PY'
 import sys, yaml
-cfg_path, asfv, fff, ags = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+cfg_path, asfv, fff, ags, ls = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 with open(cfg_path, "r", encoding="utf-8") as f:
     cfg = yaml.safe_load(f)
 arch = cfg.setdefault("model", {}).setdefault("architecture", {})
@@ -133,6 +135,11 @@ for key in ("gemo_group", "depth_group", "flow_group", "dino_group", "vjepa_grou
             blk["fast_inference_first_frame_only"] = (fff.lower() == "true")
         if ags != "unchanged":
             blk["action_aux_gate_scale"] = float(ags)
+if ls != "unchanged":
+    lblk = arch.get("lora")
+    if isinstance(lblk, dict) and lblk.get("enable"):
+        rank = float(lblk.get("rank", 16))
+        lblk["alpha"] = rank * float(ls)
 with open(cfg_path, "w", encoding="utf-8") as f:
     yaml.safe_dump(cfg, f, sort_keys=False)
 PY
@@ -206,6 +213,7 @@ cat > "${SHADOW_CKPT}/eval_manifest.json" <<EOF
   "aux_kv_prefill": "${AUX_KV_PREFILL}",
   "aux_eval_compile": "${AUX_EVAL_COMPILE}",
   "aux_gate_scale": "${AUX_GATE_SCALE}",
+  "lora_scale": "${LORA_SCALE}",
   "offload_text_encoder": "${OFFLOAD_TEXT_ENCODER}",
   "srv_gpu": "${SRV_GPU}",
   "sim_gpu": "${SIM_GPU}"
