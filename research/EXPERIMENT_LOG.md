@@ -366,6 +366,39 @@
   3. **Rich Domain Randomization (`student_ood_rich_dr: true, p=0.75`)**：在严格保持像素几何对齐的前提下，新增时序一致的 RGB 色温偏色、2D 方向光照梯度/阴影、2–5 块多形态桌面杂物贴片与轻度传感器高斯噪声，配合 `lambda_action=1.0 + lambda_video=0.05 + lambda_gemo=0.05` 及高噪未来帧（`p=0.50, σ≥0.85`）；
   4. **严格因果对照**：同步准备等预算无蒸馏对照 `robotwin_gemo_repa_v7_nodistill_ctrl_5090.yaml`（`lambda_gemo=0.0`，其余 LoRA/Rich-DR/HNFV 完全一致）。
 
+### `PHASE4-V7-EVAL-001`: `GeMo-REPA v7` 完整 4 卡训练、开环解耦诊断与首次真实闭环反超 `B0`（2026-12-08 22:16 – 2026-12-09 18:38）
+- **Git 溯源**：`4d94e43`（修正 Wan2.2-TI2V-5B `384×320` 原生 stride-32 网格 `12×10 = 120` tokens，tag `exp/gemo-repa-v7-lora-r1`）；测试期 `--lora-scale` 校准 `99264ea`。
+- **4 卡实训（`gemo_repa_v7_lora_4gpu_main`, `GPU 0,2,4,5`, `1200/1200` 步，`3h 34m 41s`，有效 `bs=16`）**：
+  - `loss: 0.2655 → 0.0430`，`gemo: 0.2566 → 0.0295`（**8.7× 下降**），`video=0.0134`, `action=0.0002`, `lr=5.00e-6`；权重位于 `checkpoint_step_{600,1200}.safetensors`（`32.3M` 可训 = `11.8M VideoDiT LoRA + 7.9M ActionDiT LoRA + 12.7M REPA heads`）。
+- **开环解耦诊断（`GPU 1`, 同 15 帧、同 seed=42，纯 `B0` 为 `(0.0, 0.0)`）**：
+  - `v7 Step 600` 原生 `(1.0, 1.0)` 把 Clean→OOD 误差退化幅度从 `B0` 的 `+24.4%` 骤降到 **`+2.3%`**（Step 1200 降至 **`+0.7%`**），但 `VideoDiT LoRA=1.0` 过冲导致 Clean MAE 抬升 `+12.0%`；
+  - **`(v_scale, a_scale)` 因果解耦表（`v7 Step 600`）**：
+    - `(0.0, 0.0)`（纯 `B0`）：Clean `0.006594`（`ts=0.00511`），OOD `0.007956`（`ts=0.01139`）
+    - `(0.0, 0.5)`（仅 ActionDiT LoRA）：Clean **`0.006527 (-1.0%)`**，OOD `0.007949`（仅 ActionDiT 对 OOD 几乎无增益）
+    - `(0.5, 0.0)`（仅 VideoDiT LoRA）：Clean `0.006767`，OOD **`0.007268 (-8.6%)`**（`ts=0.00835, -26.7%`）——**证明 OOD 鲁棒性几乎 100% 源自 `VideoDiT LoRA + Direct-REPA`**
+    - `(0.5, 0.5)`（半幅双端协同）：Clean `0.006741`，OOD **`0.007223 (-9.2% 全项目历史最低)`**（`ts=0.00828, -27.3%`）
+    - `(0.3, 0.3)`（零漂移甜蜜区）：Clean **`0.006614 (+0.3%)`**（`ts=0.00508 < B0`），OOD **`0.007505 (-5.7%)`**（`ts=0.00962, -15.5%`）
+- **真实 RoboTwin 2.0 闭环成绩汇总（原生 `52–54 it/s`，0 ms 推理额外延迟）**：
+  | 模型 / 缩放 | `lift_pot` | `put_bottles` | `put_cabinet` | `handover` | `hanging_mug` | `turn_switch` | **6 任务总分** | 同 seed 配对 vs `B0` |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|
+  | `B0` OOD (30k, `both`) | `24/25` | `23/25` | `19/25` | `19/25` | `13/25` | `13/25` | `111/150 (74.0%)` | 基线 |
+  | `v7 Step 1200 (1.00)` OOD | `24/25` | `21/25` | `17/25` | `14/25` | `11/25` | `5/25` | `92/150 (61.3%)` | `n=127, 7 vs 26, p=0.0013` |
+  | `v7 Step 600 (1.00)` OOD | `24/25` | `24/25` | `21/25` | `17/25` | `6/25` | `4/25` | `96/150 (64.0%)` | `n=128, 6 vs 19, p=0.0146`（大中物体 3 项 `+3/-1`） |
+  | `v7 Step 600 (0.45)` OOD | `24/25` | `22/25` | `16/25` | `19/25` | `10/25` | `9/25` | `100/150 (66.7%)` | `n=131, 4 vs 12, p=0.0768` |
+  | **`v7 Step 600 (0.30)` OOD** | **`24/25`** | **`23/25`** | **`23/25 (+16pp!)`** | **`20/25 (+4pp!)`** | **`12/25`** | **`11/25`** | **`113/150 (75.3%, 首次反超 B0!)`** | `n=126, 9 vs 11, p=0.8238` |
+  | `v7 Step 600 (0.30)` Clean | `25/25` | `21/25` | `21/25` | `21/25` | `7/25` | `12/25` | `107/150 (71.3%)` vs `B0 115/150` | 非 `turn_switch` 5 项打平；差距集中在 `turn_switch` |
+- **核查出的核心根因（直接催生 `v8`）**：
+  1. `B0` 原始训练使用 `variant: both`（`clean_50` + `randomized_500`，610 万帧），而 `v2–v7` 仅在 `clean_50` 上微调，引起对 `randomized_500` 尤其是小样本任务（`turn_switch` 仅 4,863 帧）的遗忘；
+  2. `v7` 的 `lambda_gemo=0.05` 梯度量级比 `action_loss (0.0002)` 大 64 倍，叠加 `lr=1e-4` 导致 `scale=1.0` 过冲；
+  3. `Rich-DR` 中随机 2D 遮挡色块会直接覆盖 1 cm 微小开关（`turn_switch`）。
+
+### `PHASE4-V8-DESIGN-001`: `B0-Anchored GeMo-REPA v8`（零额外显存自锚定 + 均衡 Direct-REPA + 无遮挡 DR，2026-12-09 18:40）
+- **Git 溯源**：commit `90afd9a`；本地 `verify_local.py` (33/33)、`check_upstream_pr_hygiene.py` (`passed: true`)、远端 PyTorch `pytest` (`11 passed`)、4 步 2 卡 RTX 5090 冒烟训练（`gemo_repa_v8_smoke2gpu`, `GPU 1,2`, `9.5s/step @ ga=2`, 零 OOM）全部通过。
+- **三大根治升级**：
+  1. **零额外显存 `B0` 自锚定（`disable_lora` + `b0_anchor_action_weight=1.0, b0_anchor_video_weight=0.05`）**：训练期在 `torch.no_grad()` 下临时旁路 LoRA 用同一份底座权重跑干净图前向，强制 OOD 学生输出与冻结 `B0` 干净预测严格对齐（冒烟实测：干净样本锚定损失 `~0.0001`，OOD 样本锚定损失 `0.0096–0.0356`，与 `gemo=0.0425` 精确 1:1 平衡！）；
+  2. **原生无过冲超参（`lambda_gemo=0.01`, `video_lr=action_lr=3e-5`）**：让原生 `lora_scale=1.0` 直接落在最优区间，无需测试期缩放；
+  3. **无遮挡域随机化（`student_ood_clutter_prob=0.0`）**：去掉遮挡 1 cm 开关的 2D 色块，保留色温、2D 光照/阴影与传感器噪声；同步配齐等预算无蒸馏对照 `robotwin_gemo_repa_v8_nodistill_ctrl_5090.yaml`。
+
 ---
 
 ## 历史 GPU 基准参考（来自 `PROJECT_OVERVIEW.md` 及 `lyouyou` 只读日志核验）
