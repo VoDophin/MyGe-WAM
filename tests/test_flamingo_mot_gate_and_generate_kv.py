@@ -640,3 +640,44 @@ def test_v8_b0_anchor_disable_lora_and_no_occlusion_dr() -> None:
         assert torch.allclose(y_disabled, y_base, atol=0.0, rtol=0.0)
         y_restored = wrap(x)
         assert torch.allclose(y_restored, y_lora, atol=0.0, rtol=0.0)
+
+
+def test_v9_late_layer_lora_and_blur_free_spec() -> None:
+    """Verify v9 min_layer_idx freezes early blocks 0..min-1 and parses student_ood_blur_prob."""
+    from openwam.model.architectures.dual_system.gemo_group import gemo_group_spec_from_config
+    from openwam.model.architectures.utils.lora import lora_spec_from_config
+
+    lspec = lora_spec_from_config({"lora": {"enable": True, "rank": 16, "alpha": 16.0, "video_min_layer": 14}})
+    assert lspec is not None and lspec.video_min_layer == 14 and lspec.action_min_layer == 0
+
+    gspec = gemo_group_spec_from_config(
+        {"gemo_group": {"enable": True, "direct_video_repa": True, "grid_hw": [12, 10], "student_ood_blur_prob": 0.0}}
+    )
+    assert gspec is not None and gspec.student_ood_blur_prob == 0.0
+
+    try:
+        import torch.nn as nn
+    except ImportError:
+        return
+
+    from openwam.model.architectures.utils.lora import LoRALinear, inject_lora
+
+    class _MiniBlock(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.self_attn = nn.Module()
+            self.self_attn.q = nn.Linear(8, 8)
+            self.self_attn.k = nn.Linear(8, 8)
+
+    class _MiniTrunk(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.blocks = nn.ModuleList([_MiniBlock() for _ in range(4)])
+
+    trunk = _MiniTrunk()
+    n_wrapped = inject_lora(trunk, target_suffixes=("self_attn.q", "self_attn.k"), rank=4, alpha=4.0, min_layer_idx=2)
+    assert n_wrapped == 4  # Only blocks 2 and 3 (2 layers x 2 linears)
+    assert not isinstance(trunk.blocks[0].self_attn.q, LoRALinear)
+    assert not isinstance(trunk.blocks[1].self_attn.k, LoRALinear)
+    assert isinstance(trunk.blocks[2].self_attn.q, LoRALinear)
+    assert isinstance(trunk.blocks[3].self_attn.k, LoRALinear)

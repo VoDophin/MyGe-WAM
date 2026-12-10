@@ -299,6 +299,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                         target_suffixes=self.lora_spec.video_targets,
                         rank=self.lora_spec.rank,
                         alpha=self.lora_spec.alpha,
+                        min_layer_idx=self.lora_spec.video_min_layer,
                     )
             if self.lora_spec.apply_to_action and self.action_backbone is not None:
                 n_a = inject_lora(
@@ -306,6 +307,7 @@ class DualSystemSelfAttnArchitecture(BaseWAMArchitecture):
                     target_suffixes=self.lora_spec.action_targets,
                     rank=self.lora_spec.rank,
                     alpha=self.lora_spec.alpha,
+                    min_layer_idx=self.lora_spec.action_min_layer,
                 )
             logger.info(
                 "Injected Zero-Init LoRA (rank=%d, alpha=%.1f): %d VideoDiT + %d ActionDiT linear layers.",

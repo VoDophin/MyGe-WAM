@@ -377,6 +377,7 @@ def _build_torch_gemo_symbols():
             direct_video_repa=bool(block.get("direct_video_repa", False)),
             student_ood_rich_dr=bool(block.get("student_ood_rich_dr", False)),
             student_ood_clutter_prob=float(block.get("student_ood_clutter_prob", -1.0)),
+            student_ood_blur_prob=float(block.get("student_ood_blur_prob", -1.0)),
             b0_anchor_action_weight=float(block.get("b0_anchor_action_weight", 0.0)),
             b0_anchor_video_weight=float(block.get("b0_anchor_video_weight", 0.0)),
             horizons=horizons,

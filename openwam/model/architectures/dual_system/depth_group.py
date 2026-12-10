@@ -452,6 +452,9 @@ class DepthGroupSpec:
     #: (-1.0 = default behavior; 0.0 = disable rectangles so tiny 1-cm targets
     #: like turn_switch are never occluded).
     student_ood_clutter_prob: float = -1.0
+    #: GeMo-REPA v9 opt-in: override Gaussian blur probability (-1.0 = default
+    #: 0.25; 0.0 = sharpness-preserving DR so 10-px switch edges stay crisp).
+    student_ood_blur_prob: float = -1.0
     #: GeMo-REPA v8 opt-in: zero-extra-VRAM self-anchoring weights that distill
     #: frozen B0's exact clean-frame action/video velocity into the OOD-perturbed
     #: LoRA student via ``disable_lora(self)`` inside ``torch.no_grad()``.
@@ -767,6 +770,7 @@ def depth_group_spec_from_config(
         direct_video_repa=bool(block.get("direct_video_repa", False)),
         student_ood_rich_dr=bool(block.get("student_ood_rich_dr", False)),
         student_ood_clutter_prob=float(block.get("student_ood_clutter_prob", -1.0)),
+        student_ood_blur_prob=float(block.get("student_ood_blur_prob", -1.0)),
         b0_anchor_action_weight=float(block.get("b0_anchor_action_weight", 0.0)),
         b0_anchor_video_weight=float(block.get("b0_anchor_video_weight", 0.0)),
     )

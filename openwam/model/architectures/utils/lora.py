@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Iterable, Iterator, Mapping, Optional, Sequence
@@ -41,6 +42,8 @@ class LoRASpec:
     action_targets: tuple[str, ...] = DEFAULT_LORA_TARGETS
     apply_to_video: bool = True
     apply_to_action: bool = True
+    video_min_layer: int = 0
+    action_min_layer: int = 0
     merge_on_eval: bool = False
 
 
@@ -65,6 +68,8 @@ def lora_spec_from_config(cfg: Optional[Mapping[str, object]]) -> Optional[LoRAS
         action_targets=a_targets,
         apply_to_video=bool(block.get("apply_to_video", True)),
         apply_to_action=bool(block.get("apply_to_action", True)),
+        video_min_layer=int(block.get("video_min_layer", 0) or 0),
+        action_min_layer=int(block.get("action_min_layer", 0) or 0),
         merge_on_eval=bool(block.get("merge_on_eval", False)),
     )
 
@@ -135,20 +140,34 @@ def _matches_suffix(name: str, suffixes: Sequence[str]) -> bool:
     return False
 
 
+_BLOCK_INDEX_RE = re.compile(r"(?:^|\.)blocks\.(\d+)\.")
+
+
+def _extract_block_index(name: str) -> Optional[int]:
+    m = _BLOCK_INDEX_RE.search(name)
+    return int(m.group(1)) if m is not None else None
+
+
 def inject_lora(
     root: nn.Module,
     *,
     target_suffixes: Sequence[str] = DEFAULT_LORA_TARGETS,
     rank: int = 16,
     alpha: float = 16.0,
+    min_layer_idx: int = 0,
 ) -> int:
     """Replace matching ``nn.Linear`` submodules under ``root`` with :class:`LoRALinear`."""
     replacements: list[tuple[nn.Module, str, LoRALinear]] = []
+    min_idx = int(min_layer_idx or 0)
     for full_name, mod in root.named_modules():
         if isinstance(mod, LoRALinear) or not isinstance(mod, nn.Linear):
             continue
         if not _matches_suffix(full_name, target_suffixes):
             continue
+        if min_idx > 0:
+            blk_idx = _extract_block_index(full_name)
+            if blk_idx is not None and blk_idx < min_idx:
+                continue
         if "." in full_name:
             parent_name, attr = full_name.rsplit(".", 1)
             parent = root.get_submodule(parent_name)

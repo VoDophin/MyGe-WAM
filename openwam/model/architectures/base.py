@@ -1161,6 +1161,10 @@ class BaseWAMArchitecture(ABC, nn.Module):
                 float(getattr(_aux_spec, "student_ood_clutter_prob", -1.0)) if _aux_spec is not None else -1.0
             )
             _clutter_prob = None if _clutter_prob_raw < 0.0 else _clutter_prob_raw
+            _blur_prob_raw = (
+                float(getattr(_aux_spec, "student_ood_blur_prob", -1.0)) if _aux_spec is not None else -1.0
+            )
+            _blur_kw = {} if _blur_prob_raw < 0.0 else {"blur_prob": _blur_prob_raw}
             _b0_anchor_enabled = _aux_spec is not None and (
                 float(getattr(_aux_spec, "b0_anchor_action_weight", 0.0) or 0.0) > 0.0
                 or float(getattr(_aux_spec, "b0_anchor_video_weight", 0.0) or 0.0) > 0.0
@@ -1177,6 +1181,7 @@ class BaseWAMArchitecture(ABC, nn.Module):
                                 future_blur_prob=_future_blur_prob,
                                 rich_dr=_rich_dr,
                                 clutter_prob=_clutter_prob,
+                                **_blur_kw,
                             )
                         )
                         _any_ood_applied = True
