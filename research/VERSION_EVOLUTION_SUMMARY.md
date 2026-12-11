@@ -1,6 +1,6 @@
 # MyGe-WAM 各版本技术方案演进总结（`B0` & `v1` – `v9`）
 
-> **更新时间**：2026-12-10  
+> **更新时间**：2026-12-11（含 `v9` 完整 300-ep 终局收割）  
 > **适用对象**：项目内部复盘与论文方法/消融章节整理（所有实验指标均来自 `lyouyou` 8×RTX 5090 真实 RoboTwin 2.0 闭环评测与 [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)，无任何推算或虚构数据）。
 
 ---
@@ -35,7 +35,7 @@ flowchart TD
     subgraph P2["阶段二：原位视频主干 REPA + 零初始化 LoRA (0 额外 Token / 0 ms 延迟, v7–v9)"]
         V7["v7: Direct-REPA (12×10) + 双系统 LoRA + Rich-DR<br/>scale=1.0 过冲 (96/150); scale=0.30 首次击败 B0!<br/>OOD 113/150 (75.3%) | Clean 107/150"]
         V8["v8: 零显存 B0-Anchor + 无遮挡 DR + 均衡损失<br/>Clean 111/150 (非 switch 5项反超 B0!), OOD 107/150<br/>hanging_mug 14/25 首胜 B0; 仅剩 turn_switch 掉点"]
-        V9["v9 (训练中): 仅深层 VideoDiT L14-29 LoRA + 零模糊 DR<br/>+ B0 原生时间步 + B0-Anchor 护航<br/>目标: 保住 turn_switch 并双杀 B0 OOD & Clean"]
+        V9["v9: 仅深层 VideoDiT L14-29 LoRA + 零模糊 DR<br/>开环 MSE -42% 历史最强! Clean 112/150 (v2-v9 新高, 非switch 6-2胜B0)<br/>OOD 100/150 → 最终坐实纯 clean_50 数据不对称天花板"]
     end
 
     B0 --> V1 --> V2 --> V3 --> V4 --> V5 --> V6
@@ -58,7 +58,7 @@ flowchart TD
 | **`v6`** | 旁路 480 槽位 + 跨模态桥 | 双锁 6B，训 GeMo + `GeMoActionBridge` (`31.4M`) | L14–29 零初始化低秩翻译桥 (`rank=64`) + 高噪未来帧 (`p=0.60, σ≥0.85`) | 约 `28 it/s` | `104/150 (69.3%)` (`γ=0.5` 救回 `mug 11/25`) | `109/150 (72.7%)` (`handover 25/25`) | **开环首次原生击败 `B0`**（OOD MSE `-23.9%`），`turn_switch` 回升至 `12/25`；但仍受限于冻结 `VideoDiT` 天花板 |
 | **`v7`** | **原位 Direct-REPA + 双系统 LoRA** | VideoDiT LoRA (`11.8M`) + ActionDiT LoRA (`7.9M`) + REPA 头 (`12.7M`, 推理丢弃) | **彻底去掉 480 旁路槽位**，直接对齐 VideoDiT 首帧 `12×10` 隐状态 + 零初始化双系统 LoRA (`r=16, lr=1e-4`) + Rich-DR | **`0 ms` (`54 it/s`, 原生满速)** | `scale=1.0: 96/150`<br>**`scale=0.30: 113/150 (75.3%)`** 🏆 | `scale=0.30: 107/150 (71.3%)` | **项目首次在真实 OOD 闭环击败 `B0`（`113 > 111`，`cabinet 23/25 +16pp`）！**但原生 `1.0` 过冲且遮挡色块伤 `turn_switch` |
 | **`v8`** | **原位 `B0`-Anchored GeMo-REPA** | 同 `v7` (`32.3M`)，800 步 3 卡 | **零额外显存 `B0` 自锚定**（`disable_lora` 干净图输出作锚点）+ 去掉遮挡色块 (`clutter=0.0`) + 均衡权重 (`λ_gemo=0.01, lr=3e-5`) | **`0 ms` (`54 it/s`, 原生满速)** | `107/150 (71.3%)`<br>(`mug 14/25` 首胜 `B0`!) | **`111/150 (74.0%)`**<br>(非 `switch` 5 项 `100/125 > B0 98/125`!) | 彻底根治 Clean 遗忘（`handover 25/25`, `cabinet 22/25`）；仅剩 **`turn_switch`** 掉点（`11/25` vs `B0 16/25`） |
-| **`v9`** *(训练中)* | **深层 `B0`-Anchored GeMo-REPA** | **仅 VideoDiT L14–29 LoRA (`6.3M`)** + ActionDiT LoRA (`7.9M`) + REPA 头 (`12.7M`) | **冻结 VideoDiT 浅层 `0..13`** 保 1 cm 边缘检测 + **零模糊零遮挡 DR** (`blur=0, clutter=0`) + **还原 `B0` 原生时间步** (`hnfv=0`) + 增强深层 REPA (`λ_gemo=0.025, lr=6e-5`) | **`0 ms` (`54 it/s`, 原生满速)** | *训练中 (4 卡 1200 步，预计今晚 23:25 完赛)* | *待测* | 瞄准彻底消除 `turn_switch` 掉点，原生 `scale=1.0` 同时击败 `B0` OOD 与 Clean |
+| **`v9`** | **深层 `B0`-Anchored GeMo-REPA** | **仅 VideoDiT L14–29 LoRA (`6.3M`)** + ActionDiT LoRA (`7.9M`) + REPA 头 (`12.7M`) | **冻结 VideoDiT 浅层 `0..13`** 保 1 cm 边缘检测 + **零模糊零遮挡 DR** (`blur=0, clutter=0`) + **还原 `B0` 原生时间步** (`hnfv=0`) + 增强深层 REPA (`λ_gemo=0.025, lr=6e-5`) | **`0 ms` (`54 it/s`, 原生满速)** | `100/150 (66.7%)`<br>(`turn_switch 10/25`, `mug 7/25`) | **`112/150 (74.7%)`** 🏆<br>(`v2–v9` 历史最高 Clean! 非 `switch` 5 项 `6-2` 胜 `B0`!) | 开环 Clean/OOD MSE 狂降 **`-42.6% / -41.1%`**，Clean 创历史新高；但单靠 `clean_50` 强拟合（`LoRA_B=0.46`）导致真实 3D 随机 OOD 回落 → 坐实数据不对称瓶颈 |
 
 ---
 
@@ -128,11 +128,16 @@ flowchart TD
   - **OOD 闭环 `107/150 (71.3%)`**：`hanging_mug 14/25 (56%)` **全项目首次超越 `B0 (13/25)`**，`handover_block 20/25 (+4pp)`，`put_bottles_dustbin 24/25 (+4pp)`。
 - **`turn_switch` 专项 A/B 排查**：CPU 逐张量证实 `v8` 与 `B0` 的 `2,089` 个共享底座权重零改动；同机复现纯 `B0` Clean `16/25`、`v8(scale=0.0)` `15/25` vs `v8(1.0)` `11/25`，坐实剩余 `-4~5` 局掉点仅剩三个精准靶点：**浅层 `VideoDiT L0–13` LoRA 扰动 10-px 边缘检测 + `blur_prob=0.25` 高斯模糊 + `high_noise_future_video_prob=0.50` 时间步偏移**。
 
-#### `v9`（当前 4 卡训练中）：深层 `B0`-Anchored GeMo-REPA + 保锐度 DR（[robotwin_gemo_repa_v9_late_b0anchor_5090.yaml](../configs/experiment/robotwin_gemo_repa_v9_late_b0anchor_5090.yaml)）
+#### `v9`：深层 `B0`-Anchored GeMo-REPA + 保锐度 DR（[robotwin_gemo_repa_v9_late_b0anchor_5090.yaml](../configs/experiment/robotwin_gemo_repa_v9_late_b0anchor_5090.yaml)）
 - **设计（精准对症 `v8` 唯一残余短板）**：
   1. **`video_min_layer: 14`**：**100% 冻结 `VideoDiT` 浅层 `0..13`**（可训参数降至 `6.3M`），彻底保护 1 cm 开关/杯沿等高频细节定位，仅在深层 `14..29`（与 REPA 读出层 `[14, 19, 24, 29]` 完美重合）注入 LoRA；
   2. **保锐度零遮挡 DR（`student_ood_blur_prob: 0.0`, `student_ood_clutter_prob: 0.0`）**：彻底去掉高斯模糊与遮挡色块，仅保留几何与边缘完全保真的光照/色温/2D 阴影/传感器噪声；
-  3. **还原 `B0` 原生时间步（`high_noise_future_video_prob: 0.0`）** + 放宽深层 REPA 力度（`lambda_gemo=0.025`, `video_lr=6e-5`, `action_lr=4e-5`, `b0_anchor_video_weight=0.02`），4 卡 `1200` 步（预计 `~4.5h` 完赛，同预算零蒸馏对照 `robotwin_gemo_repa_v9_nodistill_ctrl_5090.yaml` 已同步就绪）。
+  3. **还原 `B0` 原生时间步（`high_noise_future_video_prob: 0.0`）** + 放宽深层 REPA 力度（`lambda_gemo=0.025`, `video_lr=6e-5`, `action_lr=4e-5`, `b0_anchor_video_weight=0.02`），4 卡 `1200` 步完赛（`5h 37m 55s`）。
+- **结果（`v9 Step 1200`，原生 `scale=1.0`，`0 ms` 额外延迟）**：
+  - **开环历史最强（彻底无过漂）**：Clean `MAE=0.006260 (-5.1%) / MSE=0.000175 (-42.6%)`；OOD `MAE=0.007263 (-8.7%) / MSE=0.000224 (-41.1%)`（Step 600 与 1200 全程稳定）；
+  - **Clean 闭环创 `v2–v9` 全系列新高：`112/150 (74.7%)`**（`lift_pot 25/25`, `put_bottles_dustbin 23/25 (+4pp)`, `put_object_cabinet 21/25`, `handover_block 24/25 (+8pp)`, `hanging_mug 8/25`, `turn_switch 11/25`；同 seed 配对 vs `B0` `6 胜 7 负, p=1.0000`，非 `turn_switch` 5 项 **`6 胜 2 负`** 压制 `B0`！）；
+  - **OOD 闭环 `100/150 (66.7%)`**（`lift_pot 24/25`, `put_bottles_dustbin 23/25`, `put_object_cabinet 18/25`, `handover_block 18/25`, `hanging_mug 7/25`, `turn_switch 10/25`；配对 `4 胜 16 负, p=0.0118`）。
+- **决定性收官诊断**：`v9` 的深层 `VideoDiT LoRA`（`LoRA_B=0.4628`）在与 `clean_50` 同分布的 Clean 闭环和开环上均打出历史最强，但在包含新物体外观、真实 3D 杂物与视角微调的 `demo_randomized` 上反而因过度贴合 `clean_50` 分布出现回落（尤其是 `hanging_mug` 掉到 `7/25`）。这最终坐实：**继续在纯 `clean_50` 上迭代架构已触及数据不对称的硬天花板，下一步必须引入 `randomized_500` 数据与按任务均衡采样**。
 
 ---
 

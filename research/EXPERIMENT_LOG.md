@@ -398,6 +398,22 @@
   1. **零额外显存 `B0` 自锚定（`disable_lora` + `b0_anchor_action_weight=1.0, b0_anchor_video_weight=0.05`）**：训练期在 `torch.no_grad()` 下临时旁路 LoRA 用同一份底座权重跑干净图前向，强制 OOD 学生输出与冻结 `B0` 干净预测严格对齐（冒烟实测：干净样本锚定损失 `~0.0001`，OOD 样本锚定损失 `0.0096–0.0356`，与 `gemo=0.0425` 精确 1:1 平衡！）；
   2. **原生无过冲超参（`lambda_gemo=0.01`, `video_lr=action_lr=3e-5`）**：让原生 `lora_scale=1.0` 直接落在最优区间，无需测试期缩放；
   3. **无遮挡域随机化（`student_ood_clutter_prob=0.0`）**：去掉遮挡 1 cm 开关的 2D 色块，保留色温、2D 光照/阴影与传感器噪声；同步配齐等预算无蒸馏对照 `robotwin_gemo_repa_v8_nodistill_ctrl_5090.yaml`。
+- **3 卡 800 步实训与 300-ep 完整闭环成绩（`gemo_repa_v8_b0anchor_3gpu_main`, `GPU 0,1,2`, `2h 22m 30s`, `loss=0.0212, gemo=0.0096`）**：
+  - 开环（同 15 帧、原生 `1.0`）：Clean `MAE=0.006585 / MSE=0.000304`、OOD `MAE=0.007941 / MSE=0.000378`，四项全优于纯 `B0`（`0.006594/0.000305`, `0.007956/0.000380`）；CPU 逐字节核验 `2,089` 个共享底座权重 `CHANGED=0`。
+  - **Clean 150-ep**：**`111/150 (74.0%)`**（`lift_pot 25/25`, `put_bottles 20/25`, `put_object_cabinet 22/25 (+4pp)`, `handover_block 25/25 (+12pp)`, `hanging_mug 8/25`, `turn_switch 11/25`；同 seed 配对 `n=135, 5 vs 12, p=0.1435`，非 `turn_switch` 5 项合计 `100/125 > B0 98/125`）。
+  - **OOD 150-ep**：**`107/150 (71.3%)`**（`lift_pot 24/25`, `put_bottles 24/25 (+4pp)`, `put_object_cabinet 16/25`, `handover_block 20/25 (+4pp)`, **`hanging_mug 14/25 (+4pp, 项目首次超 B0!)`**, `turn_switch 9/25`；配对 `n=127, 5 vs 11, p=0.2101`）。
+  - `turn_switch` Clean A/B 复现对照：旧 `B0=17/25`、新原地复现 `B0=16/25`、`v8(scale=0.0)=15/25` vs `v8(1.0)=11/25`，坐实剩余 `-4~5` 局掉点。
+
+### `PHASE4-V9-EVAL-001`: `Late-Layer B0-Anchored GeMo-REPA v9`（冻结浅层 `L0–13` + 零模糊零遮挡 DR + `B0` 原生时间步，2026-12-10 18:39 – 2026-12-11 04:34）
+- **Git 溯源**：`f28f6b7`（tag `exp/gemo-repa-v9-late-b0anchor-r1`）；`video_min_layer=14`（实测精确注入 `64 VideoDiT (blocks.14..29) + 120 ActionDiT` LoRA 层，`video_backbone` 可训 `6.3M`）、`student_ood_blur_prob=0.0`、`student_ood_clutter_prob=0.0`、`high_noise_future_video_prob=0.0`、`lambda_gemo=0.025`、`video_lr=6e-5`。
+- **4 卡 1200 步实训（`gemo_repa_v9_late_4gpu_main`, `GPU 0,1,2,5`, `5h 37m 55s`, 稳态 `16.9 GiB/卡`）**：`loss=0.0386, gemo=0.0186`（降 5×），`checkpoint_step_{600,1200}.safetensors` 完整落盘。
+- **开环历史纪录（`GPU 1`, 同 15 帧、原生 `scale=1.0`，零过漂）**：
+  - `v9 Step 600`：Clean **`MAE=0.006214 (-5.8%), MSE=0.000170 (-44.3%)`**；OOD **`MAE=0.007271 (-8.6%), MSE=0.000225 (-40.8%)`**；
+  - `v9 Step 1200`：Clean **`MAE=0.006260 (-5.1%), MSE=0.000175 (-42.6%)`**；OOD **`MAE=0.007263 (-8.7%), MSE=0.000224 (-41.1%)`**（`VideoDiT LoRA_B=0.4628`, `ActionDiT LoRA_B=0.1042`）。
+- **完整 300-ep 真实 RoboTwin 2.0 闭环成绩（`v9 Step 1200`, 原生 `1.0`, `0 ms` 额外延迟）**：
+  - **Clean 150-ep**：**`112/150 (74.7%)` — 创 `v2–v9` 全系列最高 Clean 纪录！**（`lift_pot 25/25`, `put_bottles_dustbin 23/25 (+4pp)`, `put_object_cabinet 21/25`, `handover_block 24/25 (+8pp)`, `hanging_mug 8/25`, `turn_switch 11/25`；同 seed 配对 `n=131, 6 胜 7 负, p=1.0000`，其中**非 `turn_switch` 5 项对 `B0` 录得 `6 胜 2 负`**！）。
+  - **OOD 150-ep**：**`100/150 (66.7%)`** vs `B0 111/150 (74.0%)`（`lift_pot 24/25`, `put_bottles_dustbin 23/25`, `put_object_cabinet 18/25`, `handover_block 18/25`, `hanging_mug 7/25`, `turn_switch 10/25`；配对 `n=126, 4 胜 16 负, p=0.0118`）。
+- **决定性科学诊断**：`v9` 在与训练同分布的 `clean_50` 开环（MSE `-42.6%`）与闭环 Clean（`112/150`，5 项主流任务 `6-2` 胜 `B0`）均达到项目最强，但在真实 3D 随机场景（`demo_randomized`，含新物体资产/3D 杂物/视角微调）反而因 `clean_50` 单一分布高强度拟合（`LoRA_B=0.4628`）回落至 `100/150`；这最终坐实：**继续在纯 `clean_50` 上调架构已触及数据不对称的信息论天花板，下一步必须补齐 `randomized_500` 数据（需用户大体积下载审批）+ 按任务均衡采样（解决 `turn_switch` 仅占 `0.88%` 问题）**。
 
 ---
 
